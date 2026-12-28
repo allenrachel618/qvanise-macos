@@ -66,7 +66,7 @@ B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
 AUTH_HEADER="AUTHORIZATION: basic $B64"
 PUSH_OK=0
 for attempt in 1 2 3; do
-  if git -c http.version=HTTP/1.1 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
+  if git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
     PUSH_OK=1
     break
   fi
