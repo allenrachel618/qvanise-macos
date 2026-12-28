@@ -42,21 +42,39 @@ for repo in "$REPO_MACOS" "$REPO_UNIXNU" "$REPO_UEFI"; do
   fi
 done
 
+echo "=== account check ==="
+if ! gh api user --jq .login >/dev/null 2>&1; then
+  echo "ERROR: GitHub API rejected the token (account may be suspended). Visit https://support.github.com" >&2
+  exit 1
+fi
+
 echo "=== push qvanise-macos work copy ==="
 cd "$WORK"
 if [ ! -d .git ]; then git init -b main; fi
 git config user.name "${GIT_AUTHOR_NAME:-qvanise-research}"
 git config user.email "${GIT_AUTHOR_EMAIL:-qvanise@local}"
 git remote remove origin 2>/dev/null || true
-git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${OWNER}/${REPO_MACOS}.git"
+# Remote URL never embeds the PAT; authorization is passed per-push via header.
+git remote add origin "https://github.com/${OWNER}/${REPO_MACOS}.git"
 git add -A
 if git diff --cached --quiet; then
   echo "nothing to commit"
 else
   git commit -m "qvanise macOS 16 KiB direct-UFS Stage 1 (private research)"
 fi
-git push -u origin main
-git remote set-url origin "https://github.com/${OWNER}/${REPO_MACOS}.git"
+AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+PUSH_OK=0
+for attempt in 1 2 3; do
+  if git -c http.version=HTTP/1.1 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
+    PUSH_OK=1
+    break
+  fi
+  echo "push attempt $attempt failed; retrying with HTTP/1.1..."
+done
+if [ "$PUSH_OK" -ne 1 ]; then
+  echo "ERROR: git push failed after 3 attempts (check network/TLS or https://support.github.com)" >&2
+  exit 1
+fi
 cd "$WORK"
 git check-ignore -q local.toml && echo "privacy gate: local.toml ignored OK"
 
