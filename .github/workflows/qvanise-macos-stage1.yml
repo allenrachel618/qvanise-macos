@@ -63,13 +63,8 @@ jobs:
           path: device
           submodules: recursive
 
-      - name: Checkout qvanise UEFI
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.UEFI_REPO }}
-          token: ${{ secrets.GH_PAT }}
-          path: uefi-qvanise-mu
-          submodules: recursive
+      # qvanise UEFI is not used by this kernel/Data workflow; kept out to avoid
+      # requiring a populated UEFI repository on the runner.
 
       # Host-only compatibility bridge + private Apple/vendor evidence.
       # Store these as encrypted secrets / private release assets, not in git.
