@@ -1,0 +1,256 @@
+QVANISE: isolate latency-sensitive wireless/network/audio daemons from
+tg_system without altering struct task or struct image_params ABI
+(preserving prelinked binary kext layouts such as EndpointSecurity).
+
+The sched_clutch.c pending ageout 0/0 zero-blocked fix is now supplied by
+upstream-arm64-ui-critical-tg-ageout.patch.
+
+Adapted from brunostjohn/ios-on-switch-lmao (3a69a954d8, connectivity_tg.h)
+for QVANISE macOS 27.3 CONFIG_SCHED_EDGE.
+
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -2172,6 +2172,10 @@
+ #if CONFIG_COALITIONS
+ 	task_release_coalitions(task);
+ #endif /* CONFIG_COALITIONS */
++#if CONFIG_THREAD_GROUPS
++	extern void qvanise_task_release_isolated_thread_group(task_t task);
++	qvanise_task_release_isolated_thread_group(task);
++#endif /* CONFIG_THREAD_GROUPS */
+ 
+ 	bzero(task->coalition, sizeof(task->coalition));
+ 
+--- a/osfmk/kern/coalition.c
++++ b/osfmk/kern/coalition.c
+@@ -1725,6 +1725,13 @@
+ struct thread_group *
+ task_coalition_get_thread_group(task_t task)
+ {
++#if CONFIG_THREAD_GROUPS
++	extern struct thread_group *qvanise_task_get_isolated_thread_group(task_t task);
++	struct thread_group *isolated_tg = qvanise_task_get_isolated_thread_group(task);
++	if (isolated_tg != NULL) {
++		return isolated_tg;
++	}
++#endif /* CONFIG_THREAD_GROUPS */
+ 	coalition_t coal = task->coalition[COALITION_TYPE_JETSAM];
+ 	/* return system thread group for non-jetsam coalitions */
+ 	if (coal == COALITION_NULL) {
+--- a/osfmk/kern/thread_group.c
++++ b/osfmk/kern/thread_group.c
+@@ -879,6 +879,151 @@
+ }
+ #endif
+ 
++#define QVANISE_MAX_ISOLATED_TGS 32
++
++static struct {
++	task_t task;
++	struct thread_group *tg;
++} qvanise_isolated_tgs[QVANISE_MAX_ISOLATED_TGS];
++static uint32_t qvanise_isolated_tg_active;
++static uint32_t qvanise_isolated_tg_spin;
++
++uint64_t qvanise_conn_tg_count;
++char qvanise_conn_tg_names[256];
++static uint32_t qvanise_conn_tg_names_len;
++
++struct thread_group *
++qvanise_task_get_isolated_thread_group(task_t task)
++{
++	if (task == TASK_NULL || __atomic_load_n(&qvanise_isolated_tg_active, __ATOMIC_ACQUIRE) == 0) {
++		return NULL;
++	}
++	for (uint32_t i = 0; i < QVANISE_MAX_ISOLATED_TGS; i++) {
++		if (__atomic_load_n(&qvanise_isolated_tgs[i].task, __ATOMIC_ACQUIRE) == task) {
++			struct thread_group *tg = __atomic_load_n(&qvanise_isolated_tgs[i].tg, __ATOMIC_ACQUIRE);
++			if (tg != NULL && __atomic_load_n(&qvanise_isolated_tgs[i].task, __ATOMIC_ACQUIRE) == task) {
++				return tg;
++			}
++		}
++	}
++	return NULL;
++}
++
++void
++qvanise_task_release_isolated_thread_group(task_t task)
++{
++	if (task == TASK_NULL || __atomic_load_n(&qvanise_isolated_tg_active, __ATOMIC_ACQUIRE) == 0) {
++		return;
++	}
++	struct thread_group *to_release = NULL;
++	spl_t s = splsched();
++	while (__atomic_exchange_n(&qvanise_isolated_tg_spin, 1u, __ATOMIC_ACQUIRE) != 0) {
++		__builtin_arm_yield();
++	}
++	for (uint32_t i = 0; i < QVANISE_MAX_ISOLATED_TGS; i++) {
++		if (qvanise_isolated_tgs[i].task == task) {
++			to_release = qvanise_isolated_tgs[i].tg;
++			__atomic_store_n(&qvanise_isolated_tgs[i].task, TASK_NULL, __ATOMIC_RELEASE);
++			__atomic_store_n(&qvanise_isolated_tgs[i].tg, NULL, __ATOMIC_RELEASE);
++			__atomic_sub_fetch(&qvanise_isolated_tg_active, 1u, __ATOMIC_RELEASE);
++			break;
++		}
++	}
++	__atomic_store_n(&qvanise_isolated_tg_spin, 0u, __ATOMIC_RELEASE);
++	splx(s);
++	if (to_release != NULL) {
++		thread_group_release(to_release);
++	}
++}
++
++void
++qvanise_task_isolate_thread_group(task_t task, const char *name)
++{
++	if (task == TASK_NULL || name == NULL) {
++		return;
++	}
++	struct thread_group *existing = qvanise_task_get_isolated_thread_group(task);
++	if (existing != NULL) {
++		thread_group_set_name(existing, name);
++		return;
++	}
++	struct thread_group *tg = thread_group_create_and_retain(
++	    THREAD_GROUP_FLAGS_DEFAULT | THREAD_GROUP_FLAGS_STRICT_TIMERS);
++	if (tg == NULL) {
++		return;
++	}
++	thread_group_set_name(tg, name);
++
++	bool installed = false;
++	task_lock(task);
++	spl_t s = splsched();
++	while (__atomic_exchange_n(&qvanise_isolated_tg_spin, 1u, __ATOMIC_ACQUIRE) != 0) {
++		__builtin_arm_yield();
++	}
++	for (uint32_t i = 0; i < QVANISE_MAX_ISOLATED_TGS; i++) {
++		if (qvanise_isolated_tgs[i].task == task) {
++			goto already_set;
++		}
++	}
++	for (uint32_t i = 0; i < QVANISE_MAX_ISOLATED_TGS; i++) {
++		if (qvanise_isolated_tgs[i].task == TASK_NULL) {
++			__atomic_store_n(&qvanise_isolated_tgs[i].tg, tg, __ATOMIC_RELEASE);
++			__atomic_store_n(&qvanise_isolated_tgs[i].task, task, __ATOMIC_RELEASE);
++			__atomic_add_fetch(&qvanise_isolated_tg_active, 1u, __ATOMIC_RELEASE);
++			installed = true;
++			break;
++		}
++	}
++already_set:
++	__atomic_store_n(&qvanise_isolated_tg_spin, 0u, __ATOMIC_RELEASE);
++	splx(s);
++	if (!installed) {
++		task_unlock(task);
++		thread_group_release(tg);
++		return;
++	}
++
++	thread_t thread;
++	queue_iterate(&task->threads, thread, thread_t, task_threads) {
++		spl_t ts = splsched();
++		thread_lock(thread);
++		struct thread_group *old_tg = thread->thread_group;
++		struct thread_group *resolved_tg = NULL;
++		if (thread_compute_resolved_thread_group(thread, &resolved_tg)) {
++			if ((thread->state & (TH_RUN | TH_IDLE)) != TH_RUN) {
++				thread->thread_group = resolved_tg;
++				thread_mark_thread_group_hierarchy_resolved(thread);
++			} else if (thread == current_thread()) {
++				thread_set_resolved_thread_group(thread, old_tg, resolved_tg, true);
++			} else if (thread_run_queue_remove(thread)) {
++				thread_set_resolved_thread_group(thread, old_tg, resolved_tg, false);
++				thread_run_queue_reinsert(thread, SCHED_TAILQ);
++			} else {
++#if CONFIG_PREADOPT_TG
++				thread_set_reevaluate_tg_hierarchy_locked(thread);
++#else
++				thread->thread_group = resolved_tg;
++#endif
++			}
++		}
++		thread_unlock(thread);
++		splx(ts);
++	}
++	task_unlock(task);
++
++	__atomic_fetch_add(&qvanise_conn_tg_count, 1, __ATOMIC_RELAXED);
++	const size_t nlen = strlen(name);
++	uint32_t pos = __atomic_load_n(&qvanise_conn_tg_names_len, __ATOMIC_RELAXED);
++	if (pos + nlen + 2 < sizeof(qvanise_conn_tg_names)) {
++		uint32_t next = pos + (uint32_t)nlen + (pos ? 1u : 0u);
++		if (__atomic_compare_exchange_n(&qvanise_conn_tg_names_len, &pos, next, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
++			if (pos) qvanise_conn_tg_names[pos++] = ',';
++			memcpy(qvanise_conn_tg_names + pos, name, nlen);
++			qvanise_conn_tg_names[pos + nlen] = '\0';
++		}
++	}
++}
++
+ #if CONFIG_PREADOPT_TG
+ /*
+  * The thread being passed can be the current thread and it can also be another
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -474,6 +474,32 @@
+  */
+ #define EXECUTABLE_KEY "executable_path="
+ 
++extern void qvanise_task_isolate_thread_group(task_t task, const char *name);
++
++static const char *
++qvanise_connectivity_tg_exec_name(const char *path)
++{
++	if (path == NULL) {
++		return NULL;
++	}
++	const char *base = path;
++	for (const char *p = path; *p != '\0'; p++) {
++		if (*p == '/') {
++			base = p + 1;
++		}
++	}
++	static const char *const kNames[] = {
++		"airportd", "wifid", "bluetoothd", "sharingd",
++		"wifip2pd", "mDNSResponder", "configd", "coreaudiod",
++	};
++	for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); i++) {
++		if (strcmp(base, kNames[i]) == 0) {
++			return kNames[i];
++		}
++	}
++	return NULL;
++}
++
+ /*
+  * exec_save_path
+  *
+@@ -5477,6 +5502,13 @@
+ 		    psa->psa_darwin_role, &port_actions);
+ 	}
+ 
++	if (error == 0 && imgp->ip_new_thread != THREAD_NULL) {
++		const char *conn_tg = qvanise_connectivity_tg_exec_name(p->p_name);
++		if (conn_tg != NULL) {
++			qvanise_task_isolate_thread_group(get_threadtask(imgp->ip_new_thread), conn_tg);
++		}
++	}
++
+ 	/* Transfer the turnstile watchport boost to new task if in exec */
+ 	if (error == 0 && !spawn_no_exec) {
+ 		task_transfer_turnstile_watchports(old_task, new_task, imgp->ip_new_thread);
+@@ -6332,6 +6364,13 @@
+ 			task_clear_return_wait(get_threadtask(imgp->ip_new_thread), TCRW_CLEAR_INITIAL_WAIT);
+ 		}
+ 
++		if (!error && imgp->ip_new_thread != THREAD_NULL) {
++			const char *conn_tg = qvanise_connectivity_tg_exec_name(p->p_name);
++			if (conn_tg != NULL) {
++				qvanise_task_isolate_thread_group(get_threadtask(imgp->ip_new_thread), conn_tg);
++			}
++		}
++
+ 		/* Transfer the watchport boost to new task */
+ 		if (!error) {
+ 			task_transfer_turnstile_watchports(old_task,

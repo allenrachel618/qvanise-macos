@@ -1,0 +1,302 @@
+QVANISE: use XNU Edge for the two CPU classes in the board ADT.
+
+Board policy derived from UniXNU-qvanise zzyf-qvanise-amp.patch and
+zzzzzzzzzzz-qvanise-edge-matrix.patch (b0a6a49b8de73f1959e115b5e3a558006888bc62).
+
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -6,7 +6,11 @@
+ #define _PEXPERT_ARM_BCM2837_H
+ 
+ #define NO_MONITOR 1
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++#define __ARM_AMP__ 1
++#else
+ #define NO_ECORE 1
++#endif
+ 
+ #define BCM2837
+ #define ARM_ARCH_TIMER
+--- a/osfmk/kern/sched_clutch.c
++++ b/osfmk/kern/sched_clutch.c
+@@ -1379,6 +1379,23 @@
+ 	queue_init(&clutch_bucket->scb_thread_timeshare_queue);
+ }
+ 
++#if CONFIG_SCHED_EDGE
++static pset_id_t
++sched_edge_board_preferred_pset(sched_bucket_t bucket)
++{
++	const ml_topology_info_t *topology = ml_get_topology_info();
++	/* Utility and background use the boot (A520) cluster on this board. */
++	if (bucket < TH_BUCKET_SHARE_UT) {
++		for (unsigned int i = 0; i < topology->num_clusters; i++) {
++			if (topology->clusters[i].cluster_type == CLUSTER_TYPE_P) {
++				return (pset_id_t)topology->clusters[i].cluster_id;
++			}
++		}
++	}
++	return sched_boot_pset->pset_id;
++}
++#endif
++
+ /*
+  * sched_clutch_bucket_group_init()
+  *
+@@ -1401,7 +1418,11 @@
+ 
+ 	os_atomic_store(&clutch_bucket_group->scbg_timeshare_tick, 0, relaxed);
+ 	os_atomic_store(&clutch_bucket_group->scbg_pri_shift, INT8_MAX, relaxed);
++#if CONFIG_SCHED_EDGE
++	os_atomic_store(&clutch_bucket_group->scbg_preferred_pset, sched_edge_board_preferred_pset(bucket), relaxed);
++#else
+ 	os_atomic_store(&clutch_bucket_group->scbg_preferred_pset, sched_boot_pset->pset_id, relaxed);
++#endif
+ 	/*
+ 	 * All thread groups should be initialized to be interactive; this allows the newly launched
+ 	 * thread groups to fairly compete with already running thread groups.
+@@ -1473,7 +1494,9 @@
+ static pset_id_t
+ sched_edge_clutch_bucket_group_preferred_pset(sched_clutch_bucket_group_t clutch_bucket_group)
+ {
+-	return os_atomic_load(&clutch_bucket_group->scbg_preferred_pset, relaxed);
++	pset_id_t id = os_atomic_load(&clutch_bucket_group->scbg_preferred_pset, relaxed);
++	/* A group can be created before the first performance CPU registers. */
++	return os_atomic_load(&pset_array[id], acquire) ? id : sched_boot_pset->pset_id;
+ }
+ 
+ static pset_id_t
+@@ -5487,13 +5510,31 @@
+ 	 * On quantum expiry, check the migration bitmask if this thread should be migrated off this core.
+ 	 * A migration is only recommended if there's also an idle core available that needn't be avoided.
+ 	 */
+ 	if (reason & AST_QUANTUM) {
+ 		if (bit_test(processor->processor_set->perfcontrol_cpu_migration_bitmask, processor->cpu_id)) {
+ 			uint64_t non_avoided_idle_primary_map = processor->processor_set->cpu_state_map[PROCESSOR_IDLE] & processor->processor_set->recommended_bitmask & ~processor->processor_set->perfcontrol_cpu_migration_bitmask;
+ 			if (non_avoided_idle_primary_map != 0) {
+ 				return true;
+ 			}
+ 		}
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		if (processor->processor_set->pset_type == PSET_AMP_P &&
++		    thread->sched_pri < BASEPRI_RTQUEUES &&
++		    thread->base_pri >= BASEPRI_DEFAULT) {
++			processor_set_t pset = processor->processor_set;
++			uint64_t pset_idle = pset->cpu_state_map[PROCESSOR_IDLE] & pset->recommended_bitmask;
++			uint64_t pref_mask = pset->perfcontrol_cpu_preferred_bitmask;
++			if (pref_mask != 0 && !bit_test(pref_mask, processor->cpu_id) &&
++			    (pset_idle & pref_mask) != 0) {
++				return true;
++			}
++			if ((processor->cpu_id == 5 || processor->cpu_id == 6) &&
++			    (pset_idle & ~pset->perfcontrol_cpu_migration_bitmask &
++			    ((1ULL << 2) | (1ULL << 3) | (1ULL << 4))) != 0) {
++				return true;
++			}
++		}
++#endif
+ 	}
+ 
+ 	processor_set_t preferred_pset = pset_array[sched_edge_thread_preferred_pset(thread)];
+@@ -6358,9 +6399,10 @@
+ 	/* E -> E */
+ 	edge_config_defaults[PSET_AMP_E][PSET_AMP_E] = free_spill;
+ 	/* P -> E */
+-	edge_config_defaults[PSET_AMP_P][PSET_AMP_E] = weighted_spill;
++	edge_config_defaults[PSET_AMP_P][PSET_AMP_E] = weighted_spill;
+ 	/* E -> P */
+-	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] = no_spill;
++	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] = weighted_spill;
++	edge_config_defaults[PSET_AMP_E][PSET_AMP_P].sce_migration_allowed = 0;
+ #if HAS_MCORE
+ 	/* M -> M */
+ 	edge_config_defaults[PSET_AMP_M][PSET_AMP_M] = free_spill;
+@@ -6444,6 +6486,11 @@
+ 				 * values when deciding to enforce performance islands for certain buckets.
+ 				 */
+ #endif /* CONFIG_SCHED_PERF_ISLANDS */
++				/* The steal search consults the fixed-priority migration gate. */
++				if (src_pset->pset_type == PSET_AMP_E && dst_pset->pset_type == PSET_AMP_P &&
++				    bucket == PERMISSIVE_MIGRATION_BUCKET) {
++					edge_config.sce_migration_allowed = 1;
++				}
+ 				sched_edge_config_set(src_pset_id, dst_pset_id, bucket, edge_config);
+ 				if (edge_config.sce_migration_allowed) {
+ 					src_pset->max_parallel_cores[bucket] += dst_pset->cpu_set_count;
+--- a/libkern/os/atomic_private.h
++++ b/libkern/os/atomic_private.h
+@@ -148,7 +148,9 @@
+  * @discussion
+  * OS_ATOMIC_USE_LLSC implies OS_ATOMIC_HAS_LLSC.
+  */
+-#if defined(__arm64__) && defined(__ARM_ARCH_8_2__)
++/* The QVANISE Linux toolchain exposes native LSE through the ACLE macro. */
++#if defined(__arm64__) && (defined(__ARM_ARCH_8_2__) || \
++    (defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE && defined(__ARM_FEATURE_ATOMICS)))
+ #define OS_ATOMIC_USE_LLSC  0
+ #else
+ #define OS_ATOMIC_USE_LLSC  OS_ATOMIC_HAS_LLSC
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -5143,8 +5143,27 @@
+ 					 * If the rotation bitmask to force a migration is set for this core and there's an idle core that
+ 					 * that needn't be avoided, don't continue running on the same core.
+ 					 */
+ 					if (!(bit_test(processor->processor_set->perfcontrol_cpu_migration_bitmask, processor->cpu_id) && non_avoided_idle_map != 0)) {
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++						bool upgrade_idle_pcore = false;
++						if (pset->pset_type == PSET_AMP_P &&
++						    thread->sched_pri < BASEPRI_RTQUEUES &&
++						    thread->base_pri >= BASEPRI_DEFAULT) {
++							uint64_t pref_mask = pset->perfcontrol_cpu_preferred_bitmask;
++							if (pref_mask != 0 && !bit_test(pref_mask, processor->cpu_id) &&
++							    (idle_map & pref_mask) != 0) {
++								upgrade_idle_pcore = true;
++							} else if ((processor->cpu_id == 5 || processor->cpu_id == 6) &&
++							    (non_avoided_idle_map & ((1ULL << 2) | (1ULL << 3) | (1ULL << 4))) != 0) {
++								upgrade_idle_pcore = true;
++							}
++						}
++						if (!upgrade_idle_pcore) {
++							return processor;
++						}
++#else
+ 						return processor;
++#endif
+ 					}
+ 				}
+ 				processor = PROCESSOR_NULL;
+@@ -5211,18 +5230,28 @@
+ 		 * Choose an idle processor, in pset traversal order
+ 		 */
+ 		uint64_t idle_map = (pset->cpu_state_map[PROCESSOR_IDLE] & pset->recommended_bitmask);
+ 		uint64_t preferred_idle_map = idle_map & pset->perfcontrol_cpu_preferred_bitmask;
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		if (pset->pset_type == PSET_AMP_P && thread->base_pri < BASEPRI_DEFAULT &&
++		    (idle_map & ~pset->perfcontrol_cpu_preferred_bitmask & ~pset->perfcontrol_cpu_migration_bitmask) != 0) {
++			preferred_idle_map = 0;
++		}
++#endif
+ 
+ 		/* there shouldn't be a pending AST if the processor is idle */
+ 		assert((idle_map & pset->pending_AST_URGENT_cpu_mask) == 0);
+ 
+ 		/*
+ 		 * Look at the preferred cores first.
+ 		 */
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		int cpuid = lsb_first(preferred_idle_map);
++#else
+ 		int cpuid = lsb_next(preferred_idle_map, pset->cpu_preferred_last_chosen);
+ 		if (cpuid < 0) {
+ 			cpuid = lsb_first(preferred_idle_map);
+ 		}
++#endif
+ 		if (cpuid >= 0) {
+ 			processor = processor_array[cpuid];
+ 			pset->cpu_preferred_last_chosen = cpuid;
+@@ -5234,10 +5263,14 @@
+ 		 */
+ 		if (pset->perfcontrol_cpu_migration_bitmask != 0) {
+ 			uint64_t non_avoided_idle_map = idle_map & ~pset->perfcontrol_cpu_migration_bitmask;
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++			cpuid = lsb_first(non_avoided_idle_map);
++#else
+ 			cpuid = lsb_next(non_avoided_idle_map, pset->cpu_preferred_last_chosen);
+ 			if (cpuid < 0) {
+ 				cpuid = lsb_first(non_avoided_idle_map);
+ 			}
++#endif
+ 			if (cpuid >= 0) {
+ 				processor = processor_array[cpuid];
+ 				pset->cpu_preferred_last_chosen = cpuid;
+@@ -5248,7 +5281,12 @@
+ 		/*
+ 		 * Fall back to any remaining idle cores if none of the preferred ones and non-avoided ones are available.
+ 		 */
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		cpuid = (pset->pset_type == PSET_AMP_P && pset->perfcontrol_cpu_migration_bitmask == 0 &&
++		    thread->base_pri >= BASEPRI_DEFAULT && (idle_map & (1ULL << 7))) ? 7 : lsb_first(idle_map);
++#else
+ 		cpuid = lsb_first(idle_map);
++#endif
+ 		if (cpuid >= 0) {
+ 			processor = processor_array[cpuid];
+ 			return processor;
+@@ -5267,6 +5305,12 @@
+ 			active_map &= ~os_atomic_load(&pset->pending_AST_PREEMPT_cpu_mask, relaxed);
+ 		}
+ 
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		integer_t nav_lowest_priority = MAXPRI + 1;
++		processor_t nav_lp_processor = PROCESSOR_NULL;
++		const uint64_t avoid_mask = (pset->pset_type == PSET_AMP_P && thread->sched_pri >= BASEPRI_FOREGROUND)
++		    ? pset->perfcontrol_cpu_migration_bitmask : 0ULL;
++#endif
+ 		active_map = bit_ror64(active_map, (pset->last_chosen + 1));
+ 		for (int rotid = lsb_first(active_map); rotid >= 0; rotid = lsb_next(active_map, rotid)) {
+ 			cpuid = ((rotid + pset->last_chosen + 1) & 63);
+@@ -5277,6 +5321,12 @@
+ 				lowest_priority = cpri;
+ 				lp_processor = processor;
+ 			}
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++			if (avoid_mask != 0ULL && !bit_test(avoid_mask, cpuid) && cpri < nav_lowest_priority) {
++				nav_lowest_priority = cpri;
++				nav_lp_processor = processor;
++			}
++#endif
+ 
+ 			integer_t ccount = SCHED(processor_runq_count)(processor);
+ 			if (ccount < lowest_count) {
+@@ -5290,6 +5340,12 @@
+ 		 * waking up an idle secondary.
+ 		 * The preempted thread will then find the idle secondary.
+ 		 */
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++		if (nav_lp_processor != PROCESSOR_NULL && thread->sched_pri > nav_lowest_priority) {
++			pset->last_chosen = nav_lp_processor->cpu_id;
++			return nav_lp_processor;
++		}
++#endif
+ 		if (thread->sched_pri > lowest_priority) {
+ 			pset->last_chosen = lp_processor->cpu_id;
+ 			return lp_processor;
+@@ -9984,3 +10040,37 @@
+ #endif /* !SCHED_TEST_HARNESS */
+ 
+ #endif /* DEVELOPMENT || DEBUG */
++
++#if defined(XNU_BOARD_QVANISE) && XNU_BOARD_QVANISE
++/*
++ * Board CLPC thermal-aware P-core rotation helper: updates PSET_AMP_P preferred
++ * and migration bitmasks so thermally/LMh-throttled clusters (e.g. X4 d2 at
++ * 902-1363 MHz or A720-low d1 at 960-1401 MHz) yield to full-speed A720-high d3
++ * cores (cpu2..4 at 2.38-2.75 GHz), while restoring cpu7 first when cool.
++ */
++void qvanise_sched_set_pcore_rotation(uint64_t preferred_bitmask, uint64_t migration_bitmask);
++void
++qvanise_sched_set_pcore_rotation(uint64_t preferred_bitmask, uint64_t migration_bitmask)
++{
++	if ((preferred_bitmask & migration_bitmask) != 0) {
++		migration_bitmask &= ~preferred_bitmask;
++	}
++	for (pset_node_t node = sched_boot_pset_node; node != NULL; node = node->node_list) {
++		if (node->pset_type != PSET_AMP_P) {
++			continue;
++		}
++		for (int pset_id = lsb_first(node->pset_map); pset_id >= 0; pset_id = lsb_next(node->pset_map, pset_id)) {
++			processor_set_t pset = pset_array[pset_id];
++			if (pset == PROCESSOR_SET_NULL) {
++				continue;
++			}
++			spl_t s = splsched();
++			pset_lock(pset);
++			pset->perfcontrol_cpu_preferred_bitmask = preferred_bitmask & pset->cpu_bitmask;
++			pset->perfcontrol_cpu_migration_bitmask = migration_bitmask & pset->cpu_bitmask;
++			pset_unlock(pset);
++			splx(s);
++		}
++	}
++}
++#endif /* XNU_BOARD_QVANISE */

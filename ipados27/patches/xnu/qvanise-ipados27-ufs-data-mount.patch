@@ -1,0 +1,17 @@
+Resolve iPadOS 27 owner Data volume UUID against QVANISE direct UFS Data provider.
+
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7210,7 +7210,11 @@ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ 	int error = EINVAL;
+ 	vnode_t data_root = NULLVP;
+ 	char device_path[64] = "/dev/md0";
+-#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++#if defined(XNU_PAD_DIRECT_UFS) && XNU_PAD_DIRECT_UFS
++	extern int native_ufs_pad_volume(const char *, dev_t *, char *, size_t, uint64_t *);
++	if (!native_ufs_pad_volume(XNU_OWNER_DATA_VOLUME_UUID, &device, device_path,
++	    sizeof(device_path), &size)) { error = ENOENT; goto done; }
++#elif defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+ 	/* The typed provider supplies logical seed identity for both dense and
+ 	 * sparse media. A sparse disk has no contiguous logical-byte address. */
+ 	if (!native_ram_block_volume_seed(XNU_OWNER_DATA_VOLUME_UUID, &device, device_path,

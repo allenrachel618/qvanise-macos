@@ -1,0 +1,35 @@
+# Board changes follow the complete upstream architecture and macOS series.
+# Patches upstreamed into UniXNU/UniXNU (arm64-bcm2837-16k-option, arm64-pmap-remove-batch,
+# window-outside-memory-adoption, arm64e-workloop-active-eventsource, arm64-ccidx-cache-info,
+# macos-disable-ios-cs-enforcement, darwin26-launch-constraint-kpi, necp-signing-id-without-appid)
+# are now supplied directly by arch:patches/xnu/series and os:patches/xnu/series.
+qvanise-native-16k.patch
+qvanise-secondary-ttbr-clean.patch
+qvanise-scanout-memory.patch
+qvanise-prelinked-crypto-helpers.patch
+qvanise-stack-alignment-interface.patch
+qvanise-source-storage-start.patch
+qvanise-ufs-data-mount.patch
+qvanise-linux-iig-dependency.patch
+qvanise-rtc-readiness.patch
+qvanise-ufs-panic-trace.patch
+qvanise-shutdown-phase.patch
+qvanise-kernel-text-policy.patch
+qvanise-init-fault-trace.patch
+qvanise-lockdown-state-abi.patch
+qvanise-dockchannel-match.patch
+qvanise-display-wait-trace.patch
+qvanise-windowserver-abort-trace.patch
+qvanise-adreno-pmap-audit.patch
+qvanise-framebuffer-client-trace.patch
+qvanise-authd-peer-trace.patch
+qvanise-main-ram-aperture.patch
+qvanise-ntstat-tcp-v26.patch
+qvanise-verified-authapfs.patch
+qvanise-verified-cryptex-lc.patch
+qvanise-nvram-options.patch
+qvanise-acm-platform-action-key.patch
+qvanise-cpu-idle.patch
+qvanise-pm-quiesce-restart.patch
+qvanise-music-bridge-inject.patch
+qvanise-armv9-pauth-and-cpu-ids.patch

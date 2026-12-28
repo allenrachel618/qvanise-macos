@@ -1,0 +1,32 @@
+#include <stdint.h>
+#define QVANISE_GMU_VOTES_CHIP_ID 0x43051401u
+typedef struct { uint64_t hz; uint32_t level, kbps, acd_present, acd; } QvaniseGmuOpp;
+#define QVANISE_GPU_OPPS 13u
+static const QvaniseGmuOpp qvanise_gpu_opps[] = {
+    {0, 0, 0, 0, 0},
+    {231000000, 52, 2136718, 0, 0},
+    {310000000, 56, 2136718, 0, 0},
+    {366000000, 60, 6074218, 0, 0},
+    {422000000, 64, 8171875, 0, 0},
+    {500000000, 80, 8171875, 0, 0},
+    {578000000, 128, 8171875, 0, 0},
+    {629000000, 144, 10687500, 0, 0},
+    {680000000, 192, 12449218, 0, 0},
+    {720000000, 224, 12449218, 0, 0},
+    {770000000, 256, 12449218, 0, 0},
+    {834000000, 320, 14398437, 0, 0},
+    {903000000, 384, 16500000, 0, 0},
+};
+#define QVANISE_GMU_OPPS 3u
+static const QvaniseGmuOpp qvanise_gmu_opps[] = {
+    {0, 0, 0, 0, 0},
+    {260000000, 64, 0, 0, 0},
+    {625000000, 128, 0, 0, 0},
+};
+#define QVANISE_GPU_BANDWIDTHS 10u
+static const uint32_t qvanise_gpu_bandwidths[] = {0, 2136718, 3000000, 6074218, 6671875, 8171875, 10687500, 12449218, 14398437, 16500000};
+static const AdrenoHfiBcm qvanise_bcm_policy[3] = {
+    {.buswidth = 16, .fixed = 0, .perfmode = 0, .perfmode_kbps = 0},
+    {.buswidth = 4, .fixed = 0, .perfmode = 0, .perfmode_kbps = 0},
+    {.buswidth = 0, .fixed = 1, .perfmode = 4, .perfmode_kbps = 10687500},
+};

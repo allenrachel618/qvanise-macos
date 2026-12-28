@@ -1,0 +1,56 @@
+{
+  "device": "nubia Pad Pro NT01 (qvanise / PQ83P02)",
+  "mode": "planning-only; no block device access",
+  "prerequisite": [
+    "Verify live model=NT01 device=PQ83P02 release=17 slot=_a",
+    "Verify primary GPT (LBA 1..33, 4096 B) SHA256 == 207fd4509333e3e073e279ebd5165675c76068bb5913a39e3d26ed82ab835b89",
+    "Verify userdata is GPT entry 12 with first=3302440 last=124002298",
+    "Back up primary and backup GPT tables and the tail 100 GiB boundary before any write",
+    "Confirm ICE keyslot/LUN mapping on the UEFI side before enabling qvanise-ufs-ice"
+  ],
+  "lba_bytes": 4096,
+  "userdata": {
+    "gpt_entry": 12,
+    "first_lba": 3302440,
+    "last_lba": 124002298
+  },
+  "new_partitions": [
+    {
+      "name": "unixnu-boot",
+      "first_lba": 97787899,
+      "last_lba": 98050042,
+      "first_hex": "0x5d41ffb",
+      "last_hex": "0x5d81ffa",
+      "blocks": 262144,
+      "gib": 1.0
+    },
+    {
+      "name": "unixnu-root",
+      "first_lba": 98050043,
+      "last_lba": 102506490,
+      "first_hex": "0x5d81ffb",
+      "last_hex": "0x61c1ffa",
+      "blocks": 4456448,
+      "gib": 17.0
+    },
+    {
+      "name": "unixnu-data",
+      "first_lba": 102506491,
+      "last_lba": 124002298,
+      "first_hex": "0x61c1ffb",
+      "last_hex": "0x7641ffa",
+      "blocks": 21495808,
+      "gib": 82.0
+    }
+  ],
+  "commands": {
+    "verify_live_gpt": "adb shell 'su -c \"dd if=/dev/block/sda bs=4096 skip=1 count=33 2>/dev/null | sha256sum\"'",
+    "backup_primary_gpt": "adb shell 'su -c \"dd if=/dev/block/sda bs=4096 skip=1 count=33 of=/data/local/tmp/gpt_primary.bak\"'",
+    "backup_tail_boundary": "adb shell 'su -c \"dd if=/dev/block/sda bs=4096 skip=97787899 count=1 of=/data/local/tmp/unixnu_tail_first.bak\"'",
+    "ipados_fat_extent_left_alone": [
+      19369768,
+      19397000
+    ]
+  },
+  "replaces": "data-reset=1 (RAM-disk seed era)"
+}

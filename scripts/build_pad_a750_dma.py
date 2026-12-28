@@ -1,0 +1,745 @@
+#!/usr/bin/env python3
+"""Build the shared GMU DMA context objects selected by the QVANISE profile."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from kernel_target import TRIPLE, check_object
+
+
+tree = Path(__file__).resolve().parents[1]
+kernel = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
+recipes = {
+    ".c": kernel / "bsd/DEVELOPMENT/bsd_init.o.json",
+    ".cpp": kernel / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json",
+}
+recipes = {suffix: json.loads(path.read_text().strip().rstrip(",")) for suffix, path in recipes.items()}
+device = Path(os.environ["UNIXNU_DEVICE"])
+sys.path.insert(0, str(device / "scripts"))
+from pad_a750_bo_sources import native_bo_sources
+from pad_a750_vm_sources import native_vm_sources
+
+upstream = device / "sources/UniXNU"
+smmu = upstream / "kits/ArmSmmu4K"
+out = tree / "build/qvanise-a750-dma"
+out.mkdir(parents=True, exist_ok=True)
+sources = [smmu / f"{name}.c" for name in (
+    "ArmSmmu4K", "ArmSmmu4KContext", "ArmSmmu4KMmio", "ArmSmmu4KStreams",
+)]
+includes = [smmu, tree / ".cache/xnu-work/osfmk"]
+assets = {}
+
+
+def compile_source_view(source, replacements, prefix=""):
+    contents = source.read_text()
+    for old, replacement in replacements.items():
+        new, expected = replacement if isinstance(replacement, tuple) else (replacement, 1)
+        if contents.count(old) != expected:
+            raise SystemExit(f"Review the updated board inputs in {source.name} at {old}")
+        contents = contents.replace(old, new)
+    path = out / source.name
+    path.write_text(prefix + contents)
+    return path
+
+
+sources.append(compile_source_view(smmu / "ArmSmmu4KProgram.c", {
+    """    if(status==ArmSmmu4KStateMismatch && actual.ttbr0_switched) {
+        /* When the GPU CP switches TTBR0 asynchronously in-ring (CP_SMMU_TABLE_UPDATE),
+         * CB0 TCR/SCTLR can briefly read in a transitional state for a few microseconds.
+         * Re-read across a bounded spin before reporting a permanent state mismatch. */
+        for(unsigned retry=0;retry<32;++retry) {
+            if(io->barrier(io->cookie) || read_image(io,gr1,(size_t)r->context_offset,bank,&r->readback))
+                return ArmSmmu4KIoError;
+            r->enabled=r->readback.sctlr&1;
+            status=ArmSmmu4KValidateContextReadback(&actual,&r->readback);
+            if(status!=ArmSmmu4KStateMismatch)break;
+        }
+    }""":
+        """    if(status==ArmSmmu4KStateMismatch && actual.ttbr0_switched) {
+        const uint32_t first_tcr=r->readback.tcr;
+        const uint32_t first_sctlr=r->readback.sctlr;
+        for(unsigned retry=0;retry<32;++retry) {
+            if(io->barrier(io->cookie) || read_image(io,gr1,(size_t)r->context_offset,bank,&r->readback))
+                return ArmSmmu4KIoError;
+            r->enabled=r->readback.sctlr&1;
+            status=ArmSmmu4KValidateContextReadback(&actual,&r->readback);
+            if(status!=ArmSmmu4KStateMismatch)break;
+        }
+        if(status==ArmSmmu4KSuccess) {
+            __atomic_add_fetch(&qvanise_smmu_observe_diag[12], 1u, __ATOMIC_RELAXED);
+            qvanise_smmu_observe_diag[13]=first_tcr;
+            qvanise_smmu_observe_diag[14]=first_sctlr;
+        }
+    }""",
+    """    if(write32(io,cb+0x7f0,UINT32_MAX,r) || io->barrier(io->cookie))return ArmSmmu4KIoError;
+    for(unsigned i=0;i<budget;++i) {
+        uint32_t status;++r->poll_reads;
+        if(io->read32(io->cookie,cb+0x7f4,&status))return ArmSmmu4KIoError;
+        if(!(status&1)) {
+            if(io->barrier(io->cookie))return ArmSmmu4KIoError;
+            r->tlb_synchronized=1;r->phase=9;return ArmSmmu4KSuccess;
+        }
+    }
+    return ArmSmmu4KTimeout;
+}""":
+        """    if(write32(io,cb+0x7f0,UINT32_MAX,r) || io->barrier(io->cookie))return ArmSmmu4KIoError;
+    for(unsigned i=0;i<budget;++i) {
+        uint32_t status;++r->poll_reads;
+        if(io->read32(io->cookie,cb+0x7f4,&status))return ArmSmmu4KIoError;
+        if(!(status&1)) {
+            if(io->barrier(io->cookie))return ArmSmmu4KIoError;
+            r->tlb_synchronized=1;r->phase=9;return ArmSmmu4KSuccess;
+        }
+    }
+    return ArmSmmu4KTimeout;
+}
+static int pad_tlb_can_l2_block(const ArmSmmu4KRange *r, uint64_t va)
+{
+    if ((va & UINT64_C(0x1fffff)) != 0) return 0;
+    const uint64_t off = va - r->iova;
+    if (r->bytes - off < UINT64_C(0x200000)) return 0;
+    return ((r->physical + off) & UINT64_C(0x1fffff)) == 0;
+}
+ArmSmmu4KStatus ArmSmmu4KSyncContextTlbRanges(const ArmSmmu4KIo *io, uint64_t context_offset, unsigned asid,
+    const ArmSmmu4KRange *ranges, size_t count, unsigned budget, ArmSmmu4KProgramResult *r)
+{
+    if (!r) return ArmSmmu4KArgument;
+    *r = (ArmSmmu4KProgramResult){0};
+    r->must_retain_tables = 1;
+    if (!io || !io->write32 || !io->write64 || !io->read32 || !io->barrier || !budget || budget > 1048576 ||
+        !context_offset || context_offset > io->register_bytes || io->register_bytes - context_offset < 0x7f8 ||
+        !count || !ranges || asid > 0xffff)
+        return ArmSmmu4KArgument;
+    r->context_offset = context_offset;
+    r->tlb_synchronized = 0;
+    const size_t cb = (size_t)context_offset;
+    if (io->barrier(io->cookie)) return ArmSmmu4KIoError;
+    /* L2 2 MiB block unmaps use TLBIVA (+0x600, all-level VA invalidation);
+     * L3 leaf unmaps (including whole 64 KiB CONTIG_BIT runs) use per-4K TLBIVAL (+0x620). */
+    const uint64_t asid_hi = (uint64_t)asid << 48;
+    const uint64_t va_mask = (UINT64_C(1) << 44) - 1;
+    for (size_t i = 0; i < count; ++i) {
+        if (((ranges[i].iova | ranges[i].bytes) & 4095) || !ranges[i].bytes) return ArmSmmu4KArgument;
+        for (uint64_t offset = 0; offset < ranges[i].bytes;) {
+            const uint64_t va = ranges[i].iova + offset;
+            const uint64_t val = ((va >> 12) & va_mask) | asid_hi;
+            if (pad_tlb_can_l2_block(&ranges[i], va)) {
+                if (write64(io, cb + 0x600, val, r)) return ArmSmmu4KIoError;
+                offset += UINT64_C(0x200000);
+            } else {
+                if (write64(io, cb + 0x620, val, r)) return ArmSmmu4KIoError;
+                offset += 4096;
+            }
+        }
+    }
+    if (write32(io, cb + 0x7f0, UINT32_MAX, r) || io->barrier(io->cookie)) return ArmSmmu4KIoError;
+    for (unsigned i = 0; i < budget; ++i) {
+        uint32_t status; ++r->poll_reads;
+        if (io->read32(io->cookie, cb + 0x7f4, &status)) return ArmSmmu4KIoError;
+        if (!(status & 1)) {
+            if (io->barrier(io->cookie)) return ArmSmmu4KIoError;
+            r->tlb_synchronized = 1; r->phase = 9; return ArmSmmu4KSuccess;
+        }
+    }
+    return ArmSmmu4KTimeout;
+}""",
+}, "#include <stdint.h>\nvolatile uint32_t qvanise_smmu_observe_diag[15];\n"))
+
+
+if os.environ.get("UNIXNU_PAD_A750_GMU_FIRMWARE") == "1":
+    subprocess.run([sys.executable, device / "scripts/prepare_pad_a750_gmu.py", "--output", out], check=True)
+    platform = device / "sources/UniXNU-sm8550-common/kits/Sm8550Platform"
+    qvanise = device / "sources/UniXNU-qvanise/package"
+    firmware_kit = upstream / "kits/AdrenoFirmware"
+    pm4 = upstream / "kits/AdrenoPM4"
+    adreno = Path(os.environ.get("UNIXNU_PAD_ADRENO_SOURCE", upstream / "drivers/Adreno740"))
+    includes += [out, platform, firmware_kit, pm4, qvanise, adreno, device / "package"]
+    # Adreno 750 (gen7_9_0/gen7_9_1) SQE firmware (gen70900_sqe.fw) requires a 4208 KiB
+    # preemption context record (4192 KiB + 16 KiB AQE slice, matching stock OnePlus KGSL
+    # adreno-gpulist.h ctxt_record_size = 4208 * SZ_1K) and 0x15000 bytes for SQE microcode.
+    # Place Ring 1's preemption record at 2 MiB-aligned 0x10600000 so Ring 0 [0x10000000,
+    # 0x1041c000) never overlaps Ring 1 and ArmSmmu4K PR#6 can map both with large blocks.
+    compile_source_view(adreno / "NativeAdrenoGpuContext.h", {
+        "GpuPreemptRecordIova=0x10000000, GpuPreemptRecord1Iova=0x10000000+0x418000,":
+            "GpuPreemptRecordIova=0x10000000, GpuPreemptRecord1Iova=0x10600000,",
+        "GpuSqeBytes=0x13000,":
+            "GpuSqeBytes=0x15000,",
+        "GpuPreemptRecordBytes=4192*1024,":
+            "GpuPreemptRecordBytes=4208*1024,",
+    })
+    smmu_live = compile_source_view(smmu / "ArmSmmu4KLive.c", {
+        "++r->l2_blocks_mapped;":
+            "++r->l2_blocks_mapped;__atomic_fetch_add(&pad_smmu_large_stats[0],1u,__ATOMIC_RELAXED);",
+        "++r->l3_contiguous_runs;":
+            "++r->l3_contiguous_runs;__atomic_fetch_add(&pad_smmu_large_stats[2],1u,__ATOMIC_RELAXED);",
+        "++r->l2_blocks_split;":
+            "++r->l2_blocks_split;__atomic_fetch_add(&pad_smmu_large_stats[3],1u,__ATOMIC_RELAXED);",
+        # Optimize verify_changed (!map && !after): skip repeated root->L2 walks when leaf_cache
+        # already proved this 2 MiB block is L3, and cache the matching `before` range across pages.
+        "    struct leaf_cache cache={0,0};\n    for(size_t i=0;i<changed;++i)for(uint64_t offset=0;offset<changes[i].bytes;) {":
+            "    struct leaf_cache cache={0,0};\n    const ArmSmmu4KRange *cached_r0=0;\n    for(size_t i=0;i<changed;++i)for(uint64_t offset=0;offset<changes[i].bytes;) {",
+        "        } else if(!map && !after) {\n            volatile uint64_t *l2e=0,*l2t=0;":
+            "        } else if(!map && !after && !(cache.leaf && cache.block==(va>>21)+1)) {\n            volatile uint64_t *l2e=0,*l2t=0;",
+        "                const ArmSmmu4KRange *r0=find(before,count,va);\n                if(!r0)return ArmSmmu4KStateMismatch;\n                want=descriptor(r0,va);":
+            "                const ArmSmmu4KRange *r0=(cached_r0 && va>=cached_r0->iova && va-cached_r0->iova<cached_r0->bytes)?cached_r0:find(before,count,va);\n                if(!r0)return ArmSmmu4KStateMismatch;\n                cached_r0=r0;\n                want=descriptor(r0,va);",
+        # Optimize O(pages * log(count)) pre-check loop to O(change_count * log(count)):
+        # map checks range_overlaps once per change; unmap jumps by each covering before-range span.
+        """    for(size_t i=0;i<change_count;++i)for(uint64_t offset=0;offset<changes[i].bytes;offset+=PAGE) {
+        uint64_t va=changes[i].iova+offset;
+        const ArmSmmu4KRange *old_r=find(before,count,va);
+        if(map) {if(old_r)return ArmSmmu4KStateMismatch;}
+        else if(!old_r || descriptor_base(old_r,va)!=descriptor_base(&changes[i],va))return ArmSmmu4KStateMismatch;
+    }""":
+            """    for(size_t i=0;i<change_count;++i) {
+        if(map) {
+            if(range_overlaps(before,count,changes[i].iova,changes[i].iova+(changes[i].bytes-1)))
+                return ArmSmmu4KStateMismatch;
+        } else {
+            for(uint64_t offset=0;offset<changes[i].bytes;) {
+                const uint64_t va=changes[i].iova+offset;
+                const ArmSmmu4KRange *old_r=find(before,count,va);
+                if(!old_r || descriptor_base(old_r,va)!=descriptor_base(&changes[i],va))
+                    return ArmSmmu4KStateMismatch;
+                const uint64_t avail=old_r->bytes-(va-old_r->iova);
+                const uint64_t rem=changes[i].bytes-offset;
+                offset+=avail<rem?avail:rem;
+            }
+        }
+    }""",
+        # Use targeted TLBIVA (2 MiB L2 blocks) + TLBIVAL (4K / whole 64K CONTIG_BIT L3) instead
+        # of full-ASID TLBIASID whenever no L2 split or partial 64K CONTIG break occurred.
+        "    int unmapped_large=0;":
+            "    int unmapped_large=0,unmap_l2_fell_through=0;\n    size_t tlb_ops=0;",
+        """            if(!map && l2e && ((*l2e)&3u)==1u) {
+                *l2e=0;++r->descriptor_writes;++r->l2_blocks_unmapped;unmapped_large=1;
+                if(l2t!=last_l2) {
+                    if(last_l2) {if(visibility->publish_table_page(visibility->cookie,last_l2,4096)) {status=ArmSmmu4KIoError;goto poisoned;} ++r->published_pages;}
+                    last_l2=l2t;
+                }
+                offset+=BLOCK_2M;continue;
+            }""":
+            """            if(!map && l2e && ((*l2e)&3u)==1u) {
+                *l2e=0;++r->descriptor_writes;++r->l2_blocks_unmapped;__atomic_fetch_add(&pad_smmu_large_stats[1],1u,__ATOMIC_RELAXED);++tlb_ops;
+                if(l2t!=last_l2) {
+                    if(last_l2) {if(visibility->publish_table_page(visibility->cookie,last_l2,4096)) {status=ArmSmmu4KIoError;goto poisoned;} ++r->published_pages;}
+                    last_l2=l2t;
+                }
+                offset+=BLOCK_2M;continue;
+            }
+            if(!map)unmap_l2_fell_through=1;""",
+        """        } else {
+            const uint64_t prev=*entry;
+            *entry=0;++r->descriptor_writes;
+            if(prev&CONTIG_BIT) {
+                unmapped_large=1;
+                if(!can_l3_contig(&changes[i],va)) {
+                    const size_t base_slot=(size_t)(((va>>12)&511u)&~15u);
+                    for(size_t s=0;s<16;++s) {
+                        if(leaf[base_slot+s]&CONTIG_BIT) {leaf[base_slot+s]&=~CONTIG_BIT;++r->descriptor_writes;}
+                    }
+                }
+            }
+        }""":
+            """        } else {
+            const uint64_t prev=*entry;
+            *entry=0;++r->descriptor_writes;++tlb_ops;
+            if(prev&CONTIG_BIT) {
+                if(!can_l3_contig(&changes[i],va)) {
+                    unmapped_large=1;
+                    const size_t base_slot=(size_t)(((va>>12)&511u)&~15u);
+                    for(size_t s=0;s<16;++s) {
+                        if(leaf[base_slot+s]&CONTIG_BIT) {leaf[base_slot+s]&=~CONTIG_BIT;++r->descriptor_writes;}
+                    }
+                }
+            }
+        }""",
+        """        /* Unmapping/splitting an L2 2 MiB block, a 64 KiB contiguous run, or >512 pages uses TLBIASID; smaller 4 KiB L3 unmaps use per-page TLBIVAL. */
+        status=(!unmapped_large && changed<=ArmSmmu4KTlbPageLimit)?
+            ArmSmmu4KSyncContextTlbPages(io,state->context_offset,context->asid,changes,change_count,budget,&r->synchronization):
+            ArmSmmu4KSyncContextTlb(io,state->context_offset,context->asid,0,budget,&r->synchronization);""":
+            """        /* Unmapping whole 2 MiB L2 blocks (TLBIVA) and L3 / whole 64 KiB CONTIG_BIT runs (TLBIVAL)
+         * within ArmSmmu4KTlbPageLimit ops preserves the rest of the process GPU TLB; L2 splits,
+         * partial 64 KiB CONTIG breaks, or >512 TLB ops fall back to TLBIASID. */
+        if(!unmapped_large && !unmap_l2_fell_through && tlb_ops>0 && tlb_ops<=ArmSmmu4KTlbPageLimit) {
+            status=ArmSmmu4KSyncContextTlbRanges(io,state->context_offset,context->asid,changes,change_count,budget,&r->synchronization);
+            __atomic_fetch_add(&pad_smmu_large_stats[4],1u,__ATOMIC_RELAXED);
+        } else {
+            status=ArmSmmu4KSyncContextTlb(io,state->context_offset,context->asid,0,budget,&r->synchronization);
+            __atomic_fetch_add(&pad_smmu_large_stats[5],1u,__ATOMIC_RELAXED);
+        }""",
+    }, '#include <stdint.h>\n#include "ArmSmmu4KProgram.h"\nArmSmmu4KStatus ArmSmmu4KSyncContextTlbRanges(const ArmSmmu4KIo *,uint64_t,unsigned,const ArmSmmu4KRange *,size_t,unsigned,ArmSmmu4KProgramResult *);\nvolatile uint32_t pad_smmu_large_stats[6]; /* [0]=l2_map, [1]=l2_unmap, [2]=l3_contig64k, [3]=l2_split, [4]=tlb_range, [5]=tlb_asid */\n')
+    sources += [smmu_live]
+    board_loader = compile_source_view(platform / "QvaniseGmu.c", {
+        "if(now-start>=10000)return QvaniseGmuTimeout;":
+            "if(now-start>=QVANISE_GMU_STARTUP_TIMEOUT_US)return QvaniseGmuTimeout;",
+    })
+    board_hfi = compile_source_view(firmware_kit / "AdrenoHfi.c", {
+        # Gen7 HFI 2.6 GET_VALUE ACKs put the requested value in word 2 and
+        # the command status in word 3. Startup commands use the shared ABI.
+        "        if(packet[2]) {*error=packet[2];return poison(h,AdrenoHfiFirmwareError);}":
+            """        if ((h->pending_header & 255u) == 12u) {
+            if (count < 4 || ((header >> 16) & 3u) != 1u ||
+                ((packet[1] ^ h->pending_header) & ~(1u << 19)))
+                return poison(h, AdrenoHfiCorrupt);
+            *error = packet[3];
+            payload[0] = packet[2];
+            *payload_words = 1;
+            complete(); v[10] = (read + padded) & (WORDS - 1); publish();
+            h->pending_header = 0;
+            return *error ? AdrenoHfiFirmwareError : AdrenoHfiSuccess;
+        }
+        if(packet[2]) {*error=packet[2];return poison(h,AdrenoHfiFirmwareError);}""",
+        "m[1]!=168": "m[1]!=PAD_HFI_TABLE_DWORDS",
+        "h->iova+(q+1)*4096": "h->iova+PAD_HFI_RING_DWORD_OFFSET*4+q*4096",
+        "v[2]!=(0xa00|q)": "v[2]!=PAD_HFI_QUEUE_TYPE(q)",
+        "*data=m+(q+1)*WORDS": "*data=m+PAD_HFI_RING_DWORD_OFFSET+q*WORDS",
+        "shared[1]=168": "shared[1]=PAD_HFI_TABLE_DWORDS",
+        "v[1]=(uint32_t)iova+(q+1)*4096": "v[1]=(uint32_t)iova+PAD_HFI_RING_DWORD_OFFSET*4+q*4096",
+        "v[2]=0xa00|q": "v[2]=PAD_HFI_QUEUE_TYPE(q)",
+        "        v[6]=1;v[7]=1;v[8]=1;\n": "",
+        "if(read==write) {v[8]=1;publish();return AdrenoHfiEmpty;}": "if(read==write)return AdrenoHfiEmpty;",
+        "(packet[1]>>20)==(h->pending_header>>20)":
+            "((header>>16)&15)==1 && (packet[1]&~(1u<<19))==(h->pending_header&~(1u<<19))",
+    }, '#include "PadA750HfiSource.h"\n')
+    sources += [board_loader, platform / "QvaniseGmuCommandDb.c", qvanise / "QvaniseGmuVotes.c",
+                board_hfi, pm4 / "AdrenoPM4.c"]
+    board_ring = compile_source_view(adreno / "NativeAdrenoRing.cpp", {
+        """    {
+        const uint32_t slot=native_adreno_ring_log_count&3;
+        const uint32_t total=(end-next_)&mask;
+        volatile uint32_t *record=native_adreno_ring_log[slot];
+        record[0]=seqno_+1;record[1]=next_;record[2]=end;record[3]=total;
+        for(uint32_t i=0;i<112;++i)record[4+i]=i<total?ring_[(next_+i)&mask]:0;
+        native_adreno_ring_log_count=native_adreno_ring_log_count+1;
+    }""":
+            """    if (native_adreno_diag) {
+        const uint32_t slot=native_adreno_ring_log_count&3;
+        const uint32_t total=(end-next_)&mask;
+        volatile uint32_t *record=native_adreno_ring_log[slot];
+        record[0]=seqno_+1;record[1]=next_;record[2]=end;record[3]=total;
+        for(uint32_t i=0;i<112;++i)record[4+i]=i<total?ring_[(next_+i)&mask]:0;
+        native_adreno_ring_log_count=native_adreno_ring_log_count+1;
+    }""",
+    }, '#include <stdint.h>\nextern "C" volatile uint32_t native_adreno_diag;\n')
+    board_preempt = compile_source_view(adreno / "NativeAdrenoPreempt.cpp", {
+        "    if(native_adreno_diag) {\n"
+        "        uint32_t v=0xffffffffu;":
+            "    {\n"
+            "        uint32_t v=0xffffffffu;",
+        "    event_[6]=native_adreno_diag?readCntl():cntl;":
+            "    event_[6]=readCntl();",
+    })
+    sources += [adreno / f"{name}.cpp" for name in ("NativeAdrenoSha256", "NativeAdrenoCpInit", "NativeAdrenoPwrup")]
+    sources += [board_preempt, board_ring]
+    sources += native_bo_sources(adreno, compile_source_view)
+    if os.environ.get("UNIXNU_PAD_A750_CLIENT_VM") == "1":
+        sources += native_vm_sources(adreno, compile_source_view)
+    if os.environ.get("UNIXNU_PAD_A750_GRAPHICS") == "1":
+        publish = compile_source_view(adreno / "NativeAdrenoPublish.cpp", {
+            "#include <IOKit/IOLib.h>":
+                '#include <IOKit/IOLib.h>\n'
+                'extern "C" uint64_t qvanise_display_gpu_wait_ticket() __attribute__((weak_import));\n'
+                'extern "C" void qvanise_display_gpu_completed(uint64_t, uint32_t, uint32_t) __attribute__((weak_import));\n'
+                'extern "C" void qvanise_display_gpu_completed_irq(uint64_t, uint32_t, uint32_t) __attribute__((weak_import));',
+            "        if(__atomic_load_n(&g.published,__ATOMIC_ACQUIRE) && g.submit)\n"
+            "            g.submit->checkDisplayWatchLockFree();":
+                """        if(__atomic_load_n(&g.published,__ATOMIC_ACQUIRE) && g.submit) {
+            g.submit->checkDisplayWatchLockFree();
+            if(qvanise_display_gpu_wait_ticket && qvanise_display_gpu_completed_irq) {
+                const uint64_t ticket = qvanise_display_gpu_wait_ticket();
+                if(ticket) {
+                    uint32_t s0 = 0, d0 = 0, s1 = 0, d1 = 0;
+                    if(g.submit->bothRingsFencesLockFree(&s0, &d0, &s1, &d1)) {
+                        const bool r0Idle = !s0 || int32_t(d0 - s0) >= 0;
+                        const bool r1Idle = !s1 || int32_t(d1 - s1) >= 0;
+                        uint32_t issued = 0, retired = 0;
+                        if(r0Idle && r1Idle) {
+                            issued = (!s1 || (s0 && int32_t(s0 - s1) >= 0)) ? s0 : s1;
+                            retired = (!s1 || (s0 && int32_t(d0 - d1) >= 0)) ? d0 : d1;
+                        } else if(r0Idle) {
+                            issued = s1; retired = d1;
+                        } else if(r1Idle) {
+                            issued = s0; retired = d0;
+                        } else {
+                            issued = int32_t(s0 - s1) >= 0 ? s0 : s1;
+                            retired = int32_t(d0 - d1) <= 0 ? d0 : d1;
+                        }
+                        qvanise_display_gpu_completed_irq(ticket, issued, retired);
+                    }
+                }
+            }
+        }""",
+            "    IOLockUnlock(g.lock);\n}\nvoid fenceCall(":
+                """    uint32_t issued = 0, retired = 0;
+    const uint64_t ticket = qvanise_display_gpu_wait_ticket ? qvanise_display_gpu_wait_ticket() : 0;
+    const bool notify = ticket && qvanise_display_gpu_completed && g.submit->fenceProgress(&issued, &retired, nullptr);
+    IOLockUnlock(g.lock);
+    if (notify) qvanise_display_gpu_completed(ticket, issued, retired);
+}
+void fenceCall(""",
+            "enum : UInt32 {NativeAdrenoExportMethod=0x7100,NativeAdrenoExportMaxPiece=3968};":
+                "enum : UInt32 {NativeAdrenoExportMethod = 0x7100};",
+            'extern "C" int boot_log_export_put(uint32_t generation,uint32_t total,uint32_t offset,'
+            'const void *data,uint32_t size) __attribute__((weak_import));\n': "",
+            """        struct Piece {uint32_t generation,total,offset,bytes;};
+        char caller[20]={};proc_selfname(caller,sizeof caller);
+        Piece piece{};
+        if(input && input_size>=sizeof(piece))memcpy(&piece,input,sizeof(piece));
+        const bool valid=!output_size && input && input_size>=sizeof(piece) && piece.bytes && piece.bytes<=NativeAdrenoExportMaxPiece &&
+            input_size==sizeof(piece)+piece.bytes && isRenderServer(caller,sizeof caller);
+        const int stored=valid && boot_log_export_put?boot_log_export_put(piece.generation,piece.total,piece.offset,
+            static_cast<const uint8_t *>(input)+sizeof(piece),piece.bytes):-1;
+        if(stored) {native_adreno_export_stats[1]=native_adreno_export_stats[1]+1;return kIOReturnBadArgument;}
+        native_adreno_export_stats[0]=native_adreno_export_stats[0]+1;
+        native_adreno_export_stats[2]=piece.generation;native_adreno_export_stats[3]=piece.total;
+        return kIOReturnSuccess;""":
+                """        // QVANISE uses its own bounded Boot trace with no cache export area.
+        native_adreno_export_stats[1] = native_adreno_export_stats[1] + 1;
+        return kIOReturnBadArgument;""",
+        })
+        # The board consumer and the scheduler use the same lock and Job ABI.
+        # Older, non-manifest backends retain their conservative global query.
+        alias_stats = {}
+        if "surfaceFenceProgress(" in publish.read_text():
+            # Keep the exact upstream page index and its synchronization.
+            # The three translation units include the same board headers.
+            compile_source_view(adreno / "NativeAdrenoGlobalImportIndex.h", {
+                "    bool degraded() const { return degraded_; }":
+                    '    bool degraded() const { return degraded_; }\n#include "PadDpuImportCheck.inc"',
+                "    void release() {": "    void release() {\n        padDpuProofs.invalidate();",
+                "        if (!memory || !memory->imported()) return;":
+                    ("        if (!memory || !memory->imported()) return;\n        padDpuProofs.invalidate();", 2),
+            }, '#include "PadDpuSurface.h"\nextern pad_dpu::ProofCache padDpuProofs;\n')
+            compile_source_view(adreno / "NativeAdrenoSubmit.h", {
+                "    bool hasPartialImportedAlias() const {return global_imports_.hasPartialAlias();}":
+                    """    bool hasPartialImportedAlias() const {return global_imports_.hasPartialAlias();}
+    pad_dpu::PageProof padCheckScanout(const PadDpuSurface &key, const uint64_t *ptes) const {
+        return global_imports_.padCheckScanout(key, ptes);
+    }"""
+            })
+            compile_source_view(adreno / "NativeAdrenoUserClient.h", {
+                "    IOReturn submitInner(const NativeAdrenoAbiSubmitScoped *":
+                    "    uint64_t padBlockedSurface_ = 0;\n"
+                    "    IOReturn submitInner(const NativeAdrenoAbiSubmitScoped *",
+                "    IOReturn cpuMap(const NativeAdrenoAbiBoCpuMap *":
+                    "    uint64_t padBlockedSurface() const { return padBlockedSurface_; }\n"
+                    "    IOReturn cpuMap(const NativeAdrenoAbiBoCpuMap *",
+            })
+            compile_source_view(publish, {
+                "static native_adreno_scanout::PageIndex gScanoutWriterPages{};": "",
+                "        if(gScanoutWriterPages.build(k,ptes) &&\n"
+                "           !gScanoutWriterPages.overlaps(memory.spans(),memory.spanCount(),offset,bytes))continue;": "",
+                "        IOLockUnlock(g.lock);\n        /* msm's hangcheck_handler":
+                    """        if (!checked && !hung && g.submit) {
+            uint32_t submitted=0,retired=0,rings[2]={};
+            if (g.submit->softwareFenceStatus(&submitted,&retired,rings))
+                qvanise_gpu_progress.publish(submitted,retired);
+        }
+        IOLockUnlock(g.lock);
+        /* msm's hangcheck_handler""",
+                "static IOReturn runCore(AGXDeviceUserClient *connection,":
+                    '#include "PadDpuProducer.inc"\nstatic IOReturn runCore(AGXDeviceUserClient *connection,',
+                "                return dispatchWithScanoutWait(waitState,connection->live_,connection->core_,method,\n"
+                "                    input,input_size,output,output_size,lockWait,&timeoutLog);":
+                    "                (void)waitState;\n"
+                    "                return padDispatchProducer(connection->live_,connection->core_,method,input,input_size,output,output_size,lockWait);",
+            }, '#include "PadA750Progress.h"\nextern "C" { PadA750Progress qvanise_gpu_progress{}; }\n')
+            alias_stats = {
+                '#include "NativeAdrenoUserClient.h"':
+                    '#include "NativeAdrenoUserClient.h"\n'
+                    'extern "C" uint64_t qvanise_scanout_writer(const NativeAdrenoMemory &,uint64_t,uint64_t);',
+                "    NativeAdrenoSubmitManifest &snap=submit_manifest_snapshot_;":
+                    ("    padBlockedSurface_=0;\n    NativeAdrenoSubmitManifest &snap=submit_manifest_snapshot_;", 2),
+                "        if((acc&2u) && !blocked_scanout_surface_ && e->memory.imported())\n"
+                "            blocked_scanout_surface_=native_adreno_scanout_writer(e->memory,off_bytes,len_bytes);":
+                    ("""        if ((acc&2u) && !padBlockedSurface_ && e->memory.imported())
+            padBlockedSurface_=qvanise_scanout_writer(e->memory,off_bytes,len_bytes);""", 2),
+                "    if(request->wait_fence) {":
+                    "    if (manifest && padBlockedSurface_) return kIOReturnBusy;\n    if(request->wait_fence) {",
+                "    tally_result=status;":
+                    """    if (status==kIOReturnBusy && padBlockedSurface_ &&
+        (method==NativeAdrenoMethodSubmitManifest || method==NativeAdrenoMethodSubmitManifestFlex))
+        tally.method=UINT32_MAX; // retried within this call before queue submission
+    tally_result=status;""",
+                "    if(entry->memory.imported())submit_->trackImportedSurfaceMap(&entry->memory);":
+                    """    if (entry->memory.imported()) {
+        const auto before=submit_->partialImportedAliasPages();
+        submit_->trackImportedSurfaceMap(&entry->memory);
+        if (submit_->partialImportedAliasPages()>before) {
+            auto *counters=qvanise_manifest_diag;
+            __atomic_fetch_add(counters+8,1u,__ATOMIC_RELAXED);
+            if (!stats_slot_) __atomic_fetch_add(counters+9,1u,__ATOMIC_RELAXED);
+            if (entry->memory.bytes()<=4096) __atomic_fetch_add(counters+10,1u,__ATOMIC_RELAXED);
+            __atomic_store_n(counters+11,uint32_t(entry->memory.bytes()),__ATOMIC_RELAXED);
+            __atomic_store_n(counters+12,uint32_t(permissions),__ATOMIC_RELAXED);
+        }
+    }"""
+            }
+            publish.write_text(publish.read_text() + "\n" + (device / "package/PadDpuFence.inc").read_text())
+        user_client_src = (adreno / "NativeAdrenoUserClient.cpp").read_text()
+        ubwc_legacy_patches = {}
+        if "native_adreno_note_ubwc_surface(" not in user_client_src:
+            ubwc_legacy_patches = {
+                "    if(request->bytes)memcpy(entry->metadata,request->text,request->bytes);\n"
+                "    entry->metadata_bytes=request->bytes;\n"
+                "    return kIOReturnSuccess;":
+                    """    if (entry->imported &&
+        ((request->bytes==28u && memcmp(request->text,"UBWC",4)==0) ||
+         (request->bytes==20u && memcmp(request->text,"UBW4",4)==0) ||
+         (request->bytes==4u && memcmp(request->text,"DPUQ",4)==0)) &&
+        (!qvanise_dpu_ubwc_ready || !qvanise_dpu_ubwc_ready())) return kIOReturnUnsupported;
+    if (entry->imported && entry->memory.spanCount() &&
+        request->bytes == 4u && memcmp(request->text, "DPUQ", 4) == 0) {
+        return qvanise_is_dpu_scanout_surface(entry->memory.spans()[0].physical)
+            ? kIOReturnSuccess : kIOReturnNotFound;
+    }
+    if (entry->imported && entry->memory.spanCount() &&
+        request->bytes == 28u && memcmp(request->text, "UBWC", 4) == 0) {
+        uint64_t compHandle = 0;
+        uint32_t meta[4] = {};
+        memcpy(&compHandle, request->text + 4, sizeof(compHandle));
+        memcpy(meta, request->text + 12, sizeof(meta));
+        Entry *comp = find(compHandle);
+        if (!comp || comp==entry || comp->unreleasable || !comp->imported || comp->memory.readOnly() ||
+            !comp->memory.importedDescriptor() || comp->memory.bytes() < meta[3] ||
+            !comp->memory.spanCount() ||
+            comp->memory.spans()[0].physical==entry->memory.spans()[0].physical) {
+            return kIOReturnBadArgument;
+        }
+        // Publish the pairing first. A failed registration must preserve
+        // the companion's original format and the anchor's metadata.
+        if (!qvanise_note_ubwc_companion(entry->memory.spans()[0].physical,
+                                         comp->memory.importedDescriptor(),
+                                         meta[3], meta[0], meta[1], meta[2]))
+            return kIOReturnNoResources;
+        if (comp->metadata_bytes == 20u && memcmp(comp->metadata, "UBW4", 4) == 0 &&
+            comp->memory.spanCount()) {
+            qvanise_clear_ubwc_surface(comp->memory.spans()[0].physical);
+        }
+        memcpy(comp->metadata, "UBWC", 4);
+        comp->metadata_bytes = 4u;
+        return kIOReturnSuccess;
+    }
+    if (entry->imported && ((entry->metadata_bytes==20u && !memcmp(entry->metadata,"UBW4",4)) ||
+                            (entry->metadata_bytes==4u && !memcmp(entry->metadata,"UBWC",4)))) {
+        return entry->metadata_bytes==request->bytes && !memcmp(entry->metadata,request->text,request->bytes)
+            ? kIOReturnSuccess : kIOReturnBusy;
+    }
+    if (request->bytes == 20u && memcmp(request->text, "UBW4", 4) == 0) {
+        uint32_t meta[4] = {};
+        memcpy(meta, request->text + 4, sizeof(meta));
+        if (!entry->imported || entry->memory.readOnly() || !entry->memory.spanCount() ||
+            meta[3]>entry->memory.bytes()) return kIOReturnBadArgument;
+        if (!qvanise_note_ubwc_surface(entry->memory.spans()[0].physical,
+                                     meta[3],meta[0],meta[1],meta[2])) return kIOReturnNoResources;
+    }
+    if (request->bytes) memcpy(entry->metadata, request->text, request->bytes);
+    entry->metadata_bytes = request->bytes;
+    return kIOReturnSuccess;""",
+                "    const size_t bytes=entry->memory.bytes();\n"
+                "    const IOReturn release=freed_pages_?entry->memory.releaseSystemInto(freed_pages_):entry->memory.release();":
+                    """    if (entry->imported && entry->metadata_bytes == 20u &&
+        memcmp(entry->metadata, "UBW4", 4) == 0 && entry->memory.spanCount()) {
+        qvanise_clear_ubwc_surface(entry->memory.spans()[0].physical);
+    } else if (entry->imported && entry->metadata_bytes == 4u &&
+        memcmp(entry->metadata, "UBWC", 4) == 0 && entry->memory.importedDescriptor()) {
+        qvanise_clear_ubwc_by_companion(entry->memory.importedDescriptor());
+    }
+    const size_t bytes=entry->memory.bytes();
+    const IOReturn release=freed_pages_?entry->memory.releaseSystemInto(freed_pages_):entry->memory.release();""",
+            }
+        user_client = compile_source_view(adreno / "NativeAdrenoUserClient.cpp", {
+            **alias_stats,
+            **ubwc_legacy_patches,
+            "        native_adreno_import_rw_coherent=on?1u:0u;":
+                "        native_adreno_import_rw_coherent=on;",
+            "        (importRwCoherentAllowed()?NativeAdrenoParamsImportRwCoherent:0u)|\n        NativeAdrenoParamsImportUncachedProbe |":
+                "        // Keep client ExternalIoSurface RW imports on explicit NC-OS + dc cvac/civac\n"
+                "        // maintenance: both WB-IS client IOSurface RW (ImportRwCoherent) and skipping\n"
+                "        // userspace cache maintenance on WCOMB-tagged CA Whippet Drawables\n"
+                "        // (ImportUncachedProbe for non-compositor clients) leave 16px/128B stale\n"
+                "        // stripes in Proxifier tables/logs. Compositor (stats_slot_==0) keeps\n"
+                "        // ImportUncachedProbe for zero-clean scanout, and non-IOSurface\n"
+                "        // ResourceKind::Buffer (newBufferWithBytesNoCopy:) keeps WB-IS.\n"
+                "        ((importRwCoherentAllowed() && native_adreno_import_rw_coherent>=2u)?NativeAdrenoParamsImportRwCoherent:0u)|\n"
+                "        (stats_slot_==0u?NativeAdrenoParamsImportUncachedProbe:0u)|",
+            "        if(!importRwCoherentAllowed() || entry->memory.ownerUncached() || request->shareability!=3u)":
+                "        if(!(importRwCoherentAllowed() ||\n"
+                "             padGpuSnoopsRwHostImport(&entry->memory, permissions, request->writeback, request->shareability)) ||\n"
+                "           entry->memory.ownerUncached() || request->shareability!=3u)",
+            "const bool coherent=(entry->memory.imported() && native_adreno_io_coherent && !(permissions&2u)) || (!entry->memory.imported() && ownedCoherent());":
+                "const bool wantPrivateNonCoh = !entry->memory.imported() && ownedCoherent() &&\n"
+                "        entry->memory.system() && !entry->memory.writeCombined() &&\n"
+                "        entry->memory.poolGrant() != nullptr &&\n"
+                "        request->writeback == 0u && request->shareability == 2u;\n"
+                "    if (wantPrivateNonCoh && !padCleanInvalidatePrivatePoolBo(&entry->memory))\n"
+                "        return kIOReturnIOError;\n"
+                "    bool coherent = padGpuSnoopsReadImport(&entry->memory, permissions) ||\n"
+                "        padGpuSnoopsRwHostImport(&entry->memory, permissions, request->writeback, request->shareability) ||\n"
+                "        (!wantPrivateNonCoh && ownedCoherent() && entry->memory.system() && !entry->memory.writeCombined());\n"
+                "    // If an imported RW buffer explicitly asked for WB inner-shareable coherence\n"
+                "    // and could not be qualified (e.g. uncached/pool pages), reject so userspace\n"
+                "    // falls back to explicit non-coherent maintenance without silent mismatch.\n"
+                "    if (!coherent && entry->memory.imported() && (permissions & 2u) &&\n"
+                "        request->writeback == 1u && request->shareability == 3u)\n"
+                "        return kIOReturnBadArgument;",
+            "    const IOReturn status=vm_->map(&entry->memory,0,request->iova,permissions,\n"
+            "        coherent?1u:request->writeback,coherent?3u:request->shareability,&handle);":
+                """    IOReturn status=vm_->map(&entry->memory,0,request->iova,permissions,
+        coherent?1u:request->writeback,coherent?3u:request->shareability,&handle);
+    // An existing alias may require the caller's original cache class.
+    if (status == kIOReturnBadArgument && !handle && !vm_->poisoned() && coherent &&
+        entry->memory.imported() && !entry->memory.readOnly() &&
+        (request->writeback != 1 || request->shareability != 3)) {
+        coherent = false;
+        status = vm_->map(&entry->memory, 0, request->iova, permissions,
+                          request->writeback, request->shareability, &handle);
+    }""",
+            "entry->mapped=handle;entry->iova=request->iova;entry->mapped_state=true;":
+                """entry->mapped=handle;entry->iova=request->iova;entry->mapped_state=true;
+    if (coherent && entry->memory.imported()) {
+        __atomic_fetch_add(&qvanise_snooped_imports[0], 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&qvanise_snooped_imports[1], entry->memory.bytes(), __ATOMIC_RELAXED);
+        if (!entry->memory.readOnly())
+            __atomic_fetch_add(&qvanise_snooped_imports[2], entry->memory.bytes(), __ATOMIC_RELAXED);
+    }""",
+        }, '#include "PadA750NativePage.h"\n#include "NativeAdrenoMemory.h"\n'
+           'extern "C" bool qvanise_dpu_ubwc_ready(void) __attribute__((weak_import));\n'
+           'extern "C" uint32_t qvanise_manifest_diag[14];\n')
+        manifest_stats = {}
+        if "surfaceFenceProgress(" in publish.read_text():
+            manifest_stats = {
+                "    native_adreno_stall_capture_status=uint32_t(captured);":
+                    """    native_adreno_stall_capture_status=uint32_t(captured);
+    if (!captured && !pending && qvanise_cp_stall_cursor)
+        qvanise_cp_stall_cursor(next,words,NativeAdrenoRingStallWords);""",
+                "    out->fence=hung;":
+                    """    out->fence=hung;
+    // Save identifiers, timing and queue state before the recovery hook
+    // retires the failed job. Read no extra MMIO on the restart path.
+    {
+        auto *r=qvanise_stall_job;
+        const auto now=clock && clock->now_us ? clock->now_us(clock->cookie) : 0;
+        r[0]=hung; r[1]=stranded; r[2]=guilty ? uint32_t(guilty->owner) : 0;
+        r[3]=guilty ? guilty->is_ws : 0;
+        r[4]=guilty && guilty->submit_us && now>guilty->submit_us ? now-guilty->submit_us : 0;
+        r[5]=guilty ? guilty->ring : 0; r[6]=guilty ? guilty->queue : 0;
+        r[7]=guilty ? guilty->ib_bytes : 0; r[8]=guilty ? guilty->count : 0;
+        r[9]=guilty ? guilty->write_count : 0; r[10]=guilty ? guilty->replays : 0;
+        r[11]=guilty ? guilty->context : 0;
+    }""",
+                "    recordSurfaceWrites(job->writes,job->write_count,job->writes_complete);":
+                    """    auto *d = qvanise_manifest_diag;
+    __atomic_fetch_add(d,1u,__ATOMIC_RELAXED);
+    if (!pending_manifest_.has_manifest) __atomic_fetch_add(d+1,1u,__ATOMIC_RELAXED);
+    else if (!pending_manifest_.complete) {
+        __atomic_fetch_add(d+2,1u,__ATOMIC_RELAXED);
+        __atomic_fetch_or(d+3,pending_manifest_.reasons,__ATOMIC_RELAXED);
+    } else if (!job->writes_complete) __atomic_fetch_add(d+4,1u,__ATOMIC_RELAXED);
+    else {
+        __atomic_fetch_add(d+5,1u,__ATOMIC_RELAXED);
+        if (job->write_count > __atomic_load_n(d+6,__ATOMIC_RELAXED))
+            __atomic_store_n(d+6,job->write_count,__ATOMIC_RELAXED);
+    }
+    if (hasPartialImportedAlias()) __atomic_fetch_add(d+7,1u,__ATOMIC_RELAXED);
+    __atomic_store_n(d+13,uint32_t(partialImportedAliasPages()),__ATOMIC_RELAXED);
+    if (qvanise_dpu_note_write) {
+        if (!job->writes_complete) qvanise_dpu_note_write(0);
+        for (uint8_t i=0; i<job->write_count; ++i)
+            qvanise_dpu_note_write(job->writes[i].first_pa);
+    }
+    recordSurfaceWrites(job->writes,job->write_count,job->writes_complete);"""
+            }
+        submit = compile_source_view(adreno / "NativeAdrenoSubmit.cpp", {
+            **manifest_stats,
+            # Allow long non-preemptible compute CBs (e.g., llama-bench pp512 ~5.7s)
+            # to reach CP_CONTEXT_SWITCH_YIELD without false PreemptDeadReason=2 -> IFPC loss.
+            "if(preempt_.timedOut(PreemptSwitchTimeoutUs))":
+                "if(preempt_.timedOut(8000000u))",
+            # Allow up to 16 consecutive 500 ms ticks (~8.0-8.5s) when the CP is actively advancing
+            # through a heavy Metal compute batch (e.g. llama.cpp pp512 125-dispatch mul_mv submits).
+            "    if(progress_retries_>=3)return false;":
+                "    if(progress_retries_>=16)return false;",
+            "    if(fence!=hang_fence_) {hang_fence_=fence;progress_retries_=0;return kIOReturnSuccess;}\n"
+            "    if(fence>=last || madeProgress())return kIOReturnSuccess;":
+                "    if(fence>=last) {hang_fence_=~0u;progress_retries_=0;return kIOReturnSuccess;}\n"
+                "    if(fence!=hang_fence_) {hang_fence_=fence;progress_retries_=0;return kIOReturnSuccess;}\n"
+                "    if(madeProgress())return kIOReturnSuccess;",
+            """    {
+        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[28]={};
+        if(native_adreno_diag)(void)vm_->headWords(buffers[0].handle,buffers[0].iova,head,28);
+        native_adreno_ib_log[slot][0]=target->lastSubmitted()+1;native_adreno_ib_log[slot][1]=(uint32_t)buffers[0].iova;
+        native_adreno_ib_log[slot][2]=(uint32_t)(buffers[0].iova>>32);native_adreno_ib_log[slot][3]=(uint32_t)buffers[0].bytes;
+        for(unsigned i=0;i<28;++i)native_adreno_ib_log[slot][4+i]=head[i];
+        native_adreno_ib_log_count=native_adreno_ib_log_count+1;
+    }""":
+                """    if (native_adreno_diag) {
+        const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[28]={};
+        (void)vm_->headWords(buffers[0].handle,buffers[0].iova,head,28);
+        native_adreno_ib_log[slot][0]=target->lastSubmitted()+1;native_adreno_ib_log[slot][1]=(uint32_t)buffers[0].iova;
+        native_adreno_ib_log[slot][2]=(uint32_t)(buffers[0].iova>>32);native_adreno_ib_log[slot][3]=(uint32_t)buffers[0].bytes;
+        for(unsigned i=0;i<28;++i)native_adreno_ib_log[slot][4+i]=head[i];
+        native_adreno_ib_log_count=native_adreno_ib_log_count+1;
+    }""",
+            "    const uint32_t number=(value=base)+1;":
+                "    const uint32_t number=(value=base)+1;\n"
+                "    const uint64_t padIssuedAt = qvanise_job_start_tick();",
+            "    job->context=target->context();":
+                "    qvanise_job_issued(value, padIssuedAt);\n    job->context=target->context();",
+            "        noteJobTime(job,stamped,start,end);":
+                "        qvanise_job_retired(job.fence, stamped, start, end, job.replays);\n"
+                "        noteJobTime(job,stamped,start,end);",
+        }, '#include <stdint.h>\nextern "C" { uint32_t qvanise_manifest_diag[14]; }\n'
+           'extern "C" { uint64_t qvanise_stall_job[12]; }\n'
+           'extern "C" void qvanise_cp_stall_cursor(uint32_t,uint32_t *,unsigned) __attribute__((weak_import));\n'
+           'extern "C" void qvanise_dpu_note_write(uint64_t) __attribute__((weak_import));\n'
+           'extern "C" uint64_t qvanise_job_start_tick();\n'
+           'extern "C" void qvanise_job_issued(uint32_t, uint64_t);\n'
+           'extern "C" void qvanise_job_retired(uint32_t, uint32_t, uint64_t, uint64_t, uint32_t);\n')
+        sources += [publish, user_client, submit, adreno / "NativeAdrenoTimer.cpp"]
+        subprocess.run([sys.executable, device / "scripts/build_pad_a750_accelerator.py", tree], check=True)
+    sources += [firmware_kit / f"{name}.c" for name in ("AdrenoFirmware", "AdrenoHfiStartup", "AdrenoHfiVotes")]
+    inputs = json.loads((out / "a750-gmu-inputs.json").read_text())
+    assets = {"pad_a750_gmu_image": device / inputs["firmware"]["path"],
+              "pad_a750_sqe_image": device / inputs["sqe_firmware"]["path"],
+              "pad_a750_zap_image": device / inputs["signed_zap"]["asset"]["path"]}
+objects = []
+for source in sources:
+    record = recipes[source.suffix]
+    dest = out / f"{source.stem}.o"
+    arguments = iter(record["arguments"])
+    command = []
+    for argument in arguments:
+        if argument == record["file"]:
+            command.append(str(source))
+        elif argument == "-o":
+            next(arguments)
+            command.extend(("-o", str(dest)))
+        elif argument in ("-MF", "-MJ", "-MT", "-MQ"):
+            next(arguments)
+        elif argument not in ("-MD", "-MP"):
+            command.append(argument)
+    for include in includes:
+        command.extend(("-I", str(include)))
+    compiled = subprocess.run(command, cwd=record["directory"], capture_output=True, text=True)
+    log = dest.with_suffix(".log")
+    log.write_text(compiled.stdout + compiled.stderr)
+    if compiled.returncode:
+        raise SystemExit(f"{source.name} failed to compile. See {log}\n{compiled.stderr[-3000:]}")
+    check_object(dest.read_bytes(), source.name)
+    objects.append(dest)
+if assets:
+    assembly, dest = out / "PadA750GmuFirmware.S", out / "PadA750GmuFirmware.o"
+    lines = [".section __DATA,__data"]
+    for name, path in assets.items():
+        lines.extend([".p2align 14", f".globl _{name}", f"_{name}:",
+                      f".incbin {json.dumps(str(path))}", f"L{name}_end:", ".p2align 3",
+                      f".globl _{name}_size", f"_{name}_size:", f".quad L{name}_end - _{name}"])
+    assembly.write_text("\n".join([*lines, ""]))
+    subprocess.run(["xcrun", "clang", "-target", TRIPLE, "-c", assembly, "-o", dest], check=True)
+    objects.append(dest)
+archive = out / "libPadA750Dma.a"
+archive.unlink(missing_ok=True)
+subprocess.run(["xcrun", "ar", "rcs", archive, *objects], check=True)

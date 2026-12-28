@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# QVANISE macOS 6-speaker audio DSP control CLI (wraps sysctl hw.qvanise_audio_dsp).
+set -e
+
+usage() {
+    cat <<'EOF'
+Usage: pad-audio [command | key=value ...]
+
+Presets:
+  music       Balanced 6-speaker EQ + equal loudness + virtual bass + MBDRC + widening (default)
+  cinema      Wide spatial surround + crosstalk cancellation + deep bass + dialogue clarity
+  voice       Podcast / night clarity (130 Hz HPF + vocal boost + tight dynamics)
+  flat        Studio reference (LR4 2-way crossover + 75 Hz subsonic HPF + limiter only)
+  off         Raw 6-speaker passthrough (A/B baseline)
+  reset       Restore factory default DSP parameters
+
+Fine controls (combinable, e.g. "pad-audio preset=music spatial=60 bass=30 xover=2800"):
+  xover=1800|2200|2400|2800|3200    Active LR4 woofer/tweeter crossover (Hz, default 2800)
+  spatial=auto|0..100               Stereo soundstage width + crosstalk cancellation
+  bass=auto|0..100                  Psychoacoustic virtual bass intensity
+  loudness=0|1                      Volume-adaptive equal-loudness contour
+  mbdrc=0|1                         3-band multi-band dynamic range compression
+  spin=0|90|180|270                 6-speaker orientation rotation (degrees)
+  woofer_trim=-96..96               4-woofer trim in 1/16 dB steps (-6..+6 dB)
+  tweeter_trim=-96..96              2-tweeter trim in 1/16 dB steps (-6..+6 dB)
+  solo=all|woofer|tweeter|left|right Isolate speaker group for acoustic checks
+  mic_hpf=0|1                       Dual-mic DC blocker + 100 Hz HPF
+  mic_ns=0|1                        Dual-mic gentle downward noise gate
+
+Inspection:
+  status      Print current DSP settings, peak meters, limiter GR, and CPU cost
+  hw          Print full LPASS/AW88261/WCD939x/DP hardware status
+EOF
+}
+
+if [ $# -eq 0 ] || [ "$1" = "status" ]; then
+    sysctl -n hw.qvanise_audio_dsp
+    exit 0
+fi
+
+case "$1" in
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    hw)
+        sysctl -n hw.qvanise_audio_status
+        exit 0
+        ;;
+esac
+
+CMD="$*"
+sysctl -w "hw.qvanise_audio_dsp=$CMD" >/dev/null
+sysctl -n hw.qvanise_audio_dsp

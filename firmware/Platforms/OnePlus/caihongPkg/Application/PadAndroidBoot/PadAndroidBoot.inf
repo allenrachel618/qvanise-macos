@@ -1,0 +1,46 @@
+## @file
+#  QVANISE (caihong) direct ARM64 Linux / Android chainloader UEFI application.
+#
+#  Loads the stock Android ARM64 Linux kernel Image from the UniXNU FAT volume
+#  and hands off directly using the ARM64 Linux boot protocol with the intact
+#  ABL-prepared FDT (carrying vendor_boot_a + init_boot_a + bootconfig initrd).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010019
+  BASE_NAME      = PadAndroidBoot
+  FILE_GUID      = 8C3E9F4A-7B21-4D58-9E12-6A4F8C3B2D19
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = PadAndroidBootEntry
+
+[Sources]
+  PadAndroidBoot.c
+  AndroidEnter.S
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  ArmSmcLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  FdtLib
+  HobLib
+  MemoryAllocationLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gEfiFileInfoGuid
+  gSiliciumEntryArgHobGuid
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid

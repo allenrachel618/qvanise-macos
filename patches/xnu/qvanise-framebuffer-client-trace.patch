@@ -1,0 +1,50 @@
+Record original WindowServer calls through the macOS framebuffer user client.
+
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+index 70cbf56..275224d 100644
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -68,6 +68,9 @@ extern "C" {
+ #endif /* CONFIG_MACF */
+ 
+ #include <IOKit/assert.h>
++#if defined(XNU_PAD_DIRECT_UFS) && XNU_PAD_DIRECT_UFS
++#include <pexpert/pexpert.h>
++#endif
+ 
+ #include "IOServicePrivate.h"
+ #include "IOKitKernelInternal.h"
+@@ -6694,6 +6697,33 @@ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments *
+ 	ipcExit(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 	unixnu_note_uc_call(this, selector, args, ret);
+ 
++#if defined(XNU_PAD_DIRECT_UFS) && XNU_PAD_DIRECT_UFS
++	static int qvaniseIomfbTraceLevel = -1;
++	if (__builtin_expect(qvaniseIomfbTraceLevel < 0, 0)) {
++		unsigned enabled = 0;
++		qvaniseIomfbTraceLevel = PE_parse_boot_argn("qvanise-boot-trace", &enabled, sizeof(enabled)) ? static_cast<int>(enabled) : 0;
++	}
++	if (__builtin_expect(qvaniseIomfbTraceLevel >= 2 && selector < 128, 0) &&
++	    !strcmp(getMetaClass()->getClassName(), "IOMobileFramebufferUserClient")) {
++		char name[17]{};
++		proc_selfname(name, sizeof(name));
++		if (!strcmp(name, "WindowServer")) {
++			static uint64_t lastStatus[128];
++			const unsigned inputIndex = selector == 72 && args->scalarInputCount >= 3 ? 2 : 0;
++			const uint64_t input = args->scalarInputCount ? args->scalarInput[inputIndex] : 0;
++			const uint64_t notification = selector == 72 ? (input & 0xff) : 0;
++			const uint64_t status = ((notification + 1) << 32) | static_cast<uint32_t>(ret);
++			if (__atomic_exchange_n(&lastStatus[selector], status, __ATOMIC_RELAXED) != status) {
++				const uint64_t output = !ret && args->scalarOutputCount ? args->scalarOutput[0] : 0;
++				IOLog("QVANISE IOMFB pid=%d selector=%u return=%08x scalar=%u:%llx/%u:%llx struct=%u:%u\n",
++				    proc_selfpid(), selector, static_cast<unsigned>(ret),
++				    args->scalarInputCount, input, args->scalarOutputCount, output,
++				    args->structureInputSize, args->structureOutputSize);
++			}
++		}
++	}
++#endif
++
+ 	return ret;
+ }
+ 

@@ -1,0 +1,161 @@
+# qvanise macOS 27.3 (16 KiB direct UFS) — GitHub Actions private runner
+# Compliance: caihong-derived LICENSE is NC-NR-MITNC-1.0 (non-commercial,
+# no redistribution). This repo MUST remain PRIVATE; upload text logs/JSON only.
+# Private Apple/vendor inputs and UNIXNU_UNIQUE_CHIP_ID go via Secrets.
+name: qvanise-macos-stage1
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: "Kernel defconfig"
+        required: true
+        default: "qvanise_macos_defconfig"
+      runner:
+        description: "macOS runner label"
+        required: true
+        default: "macos-26"
+      build_data_image:
+        description: "Generate 82 GiB raw APFS Data image (macOS native)"
+        type: boolean
+        default: true
+      build_payload:
+        description: "Build payload after kernel"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Private-repo free quota is 2000 min/month; macOS runners bill at 10x,
+    # i.e. ~200 real minutes/month. Keep the timeout tight and cache builds.
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+      UNIXNU_ROOT: ${{ github.workspace }}/UniXNU
+      UNIXNU_PAD_DIRECT_UFS: "1"
+      QVANISE_SYSTEM_VOLUME: ${{ vars.QVANISE_SYSTEM_VOLUME }}
+      QVANISE_DATA_VOLUME_UUID: ${{ vars.QVANISE_DATA_VOLUME_UUID }}
+      QVANISE_SEED_USER: ${{ vars.QVANISE_SEED_USER }}
+      QVANISE_SEED_PASSWORD: ${{ secrets.QVANISE_SEED_PASSWORD }}
+    steps:
+      - name: Require unique chip ID secret
+        shell: bash
+        run: '[[ "$UNIXNU_UNIQUE_CHIP_ID" =~ ^[0-9a-fA-F]{8}$ ]]'
+
+      # All three repositories must be private and readable by GH_PAT
+      # (fine-grained PAT with Contents: read on each repository).
+      - name: Checkout UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.UNIXNU_REPO }}
+          token: ${{ secrets.GH_PAT }}
+          path: UniXNU
+          submodules: recursive
+
+      - name: Checkout qvanise macOS work copy
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - name: Checkout qvanise UEFI
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.UEFI_REPO }}
+          token: ${{ secrets.GH_PAT }}
+          path: uefi-qvanise-mu
+          submodules: recursive
+
+      # Host-only compatibility bridge + private Apple/vendor evidence.
+      # Store these as encrypted secrets / private release assets, not in git.
+      - name: Restore private build inputs
+        shell: bash
+        env:
+          BUNDLE: ${{ secrets.QVANISE_PRIVATE_INPUTS_B64 }}
+        run: |
+          if [ -z "$BUNDLE" ]; then
+            echo "QVANISE_PRIVATE_INPUTS_B64 secret is required" >&2; exit 1
+          fi
+          printf '%s' "$BUNDLE" | base64 -d | tar -xz -C device
+          test -f device/local.toml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Tools
+        run: brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3
+
+      - name: Cache build trees
+        uses: actions/cache@v4
+        with:
+          path: |
+            device/build
+            device/out
+            UniXNU/out
+          key: qvanise-macos-${{ runner.os }}-${{ inputs.defconfig }}-${{ github.run_id }}
+          restore-keys: qvanise-macos-${{ runner.os }}-${{ inputs.defconfig }}-
+
+      # Offline gates are also runnable in WSL before pushing; they guard the
+      # 16 KiB constants, live-DRAM envelope, GPT plan and qvanise-only naming.
+      - name: Offline gates
+        working-directory: device
+        shell: bash
+        run: |
+          python3 scripts/verify_qvanise_stage1.py
+          python3 scripts/verify_input_gaps.py
+          python3 scripts/qvanise_adt_dram.py
+          python3 scripts/prepare_qvanise_ufs_gpt.py --output logs/qvanise_ufs_gpt_plan.json
+          python3 scripts/build_pad_kernel_support.py --check
+          python3 scripts/build_qvanise_kernel.py --dry-run
+
+      - name: Build 16 KiB direct-UFS kernel (macOS runner only)
+        working-directory: device
+        shell: bash
+        run: python3 scripts/build_qvanise_kernel.py
+
+      # macOS native alternative to make_pad_data_linux.py: hdiutil -layout NONE
+      # -fs APFS + ditto from the 26C62 IPSW system volume; no Linux apfsprogs.
+      - name: Generate 82 GiB raw APFS Data image (macOS runner only)
+        if: inputs.build_data_image
+        working-directory: device
+        shell: bash
+        run: |
+          for v in QVANISE_SYSTEM_VOLUME QVANISE_DATA_VOLUME_UUID QVANISE_SEED_USER QVANISE_SEED_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "Missing $v" >&2; exit 1; fi
+          done
+          sudo python3 scripts/build_qvanise_data_image.py \
+            --unixnu-root "$GITHUB_WORKSPACE/UniXNU" \
+            --system-volume "$QVANISE_SYSTEM_VOLUME" \
+            --volume-uuid "$QVANISE_DATA_VOLUME_UUID" \
+            --user "$QVANISE_SEED_USER" --password-stdin <<< "$QVANISE_SEED_PASSWORD"
+
+      - name: Build payload (macOS runner only)
+        if: inputs.build_payload
+        working-directory: UniXNU
+        shell: bash
+        run: ./unixnu build payload
+
+      - name: Report prelink values for board.toml [kernel.prelink]
+        working-directory: device
+        shell: bash
+        run: |
+          echo "Fill board.toml [kernel.prelink] from the linked kernel.json / prelink report:"
+          find out build -name "kernel.json" -o -name "*prelink*.json" 2>/dev/null | head -20
+
+      - name: Upload text logs and JSON metadata only
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qvanise-macos-stage1-logs
+          path: |
+            UniXNU/out/**/logs/*.log
+            device/logs/*.json
+            device/out/ufs-100g/unixnu-data.apfs.json
+          if-no-files-found: warn
+          retention-days: 7

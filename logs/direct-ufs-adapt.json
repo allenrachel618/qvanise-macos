@@ -1,0 +1,97 @@
+{
+  "files": {
+    "package/KernelSupport.c": {
+      "replacements": {
+        "qvanise_ufs_": 40,
+        "qvanise_watchdog": 12,
+        "QVANISE UFS": 8
+      },
+      "changed": true
+    },
+    "package/SourceStorage.cpp": {
+      "replacements": {},
+      "changed": false
+    },
+    "package/DirectUfsData.inc": {
+      "replacements": {
+        "qvanise_ufs_": 58,
+        "qvanise-ufs-": 3,
+        "QVANISE UFS": 2,
+        "QVANISE": 2
+      },
+      "changed": true
+    },
+    "package/PadUfsMcq.inc": {
+      "replacements": {
+        "qvanise_ufs_": 4,
+        "qvanise-ufs-": 1,
+        "QVANISE UFS": 3,
+        "QVANISE": 1
+      },
+      "changed": true
+    },
+    "package/PadUfsIce.inc": {
+      "replacements": {
+        "qvanise_ufs_": 6,
+        "qvanise-ufs-": 1,
+        "QVANISE UFS": 4,
+        "QVANISE": 1,
+        "ICE_DEFAULT_1_TO_0": 1
+      },
+      "changed": true
+    },
+    "package/PadWatchdog.cpp": {
+      "replacements": {
+        "qvanise_watchdog": 20,
+        "QVANISE IOWatchdog": 5,
+        "QVANISE": 1,
+        "qvanise": 1
+      },
+      "changed": true
+    },
+    "package/PadGunyahWatchdog.h": {
+      "replacements": {
+        "QVANISE": 1,
+        "qvanise": 4
+      },
+      "changed": true
+    },
+    "scripts/build_pad_storage_kernel.py": {
+      "replacements": {
+        "qvanise-watchdog": 1,
+        "QVANISE UFS": 1
+      },
+      "changed": true
+    },
+    "scripts/build_pad_storage_payload.py": {
+      "replacements": {
+        "qvanise-ufs-": 1,
+        "QVANISE UFS": 3
+      },
+      "changed": true
+    },
+    "scripts/build_pad_watchdog.py": {
+      "replacements": {
+        "qvanise-watchdog": 1,
+        "QVANISE IOWatchdog": 1
+      },
+      "changed": true
+    },
+    "scripts/build_pad_source_storage.py": {
+      "replacements": {
+        "qvanise-ufs-": 2
+      },
+      "changed": true
+    },
+    "scripts/stage_pad_charger.py": {
+      "replacements": {
+        "qvanise-ufs-": 3
+      },
+      "changed": true
+    }
+  },
+  "ice_gate": {
+    "default_disabled": true,
+    "boot_arg": true
+  }
+}

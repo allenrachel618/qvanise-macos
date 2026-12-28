@@ -1,0 +1,195 @@
+schema_version = 2
+
+[board]
+example = false
+name = "qvanise"
+soc = "SM8650"
+soc_source = "sm8550"
+os_profile = "ipados-27.0.1-24A446"
+description = "OnePlus Pad Pro QVANISE / OP5D77L1, native 16 KiB iPadOS 27.0.1 (24A446) port"
+kit = "qvanise"
+
+[arch]
+page_size = 16384
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QvaniseUfs", "VirtioMmioBlock", "VerifiedRoot", "RamBlock", "GopFramebuffer", "QcomGeniSpi"]
+
+[kernel]
+defconfig = "qvanise_ipados27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "device:patches/xnu/soc-series", "os:patches/xnu/series", "device:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "build_ipados27_armdtplatform.py",
+  "build_ipados27_armcpu.py",
+  "build-mockfs-fixture.py",
+  "build-libpthread-kernel.py",
+  "build_ipados27_kernel_support.py",
+  "build_ipados27_a750_dma.py",
+  "build_ipados27_source_storage.py",
+  "build_ipados27_display.py",
+]
+embedded_components = { ArmDTPlatform = "build_ipados27_armdtplatform.py", ArmCpu = "build_ipados27_armcpu.py", VirtioMmioBlock = "build_ipados27_source_storage.py", QvaniseUfs = "build_ipados27_source_storage.py", RamBlock = "build_ipados27_source_storage.py", QcomGeniSpi = "build_ipados27_source_storage.py", AppleKeyStoreState = "build_ipados27_display.py" }
+
+[kernel.prelink]
+tool = "scripts/prelink_ipados27_kernel.py"
+kernelcache_sha256 = "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092551ac"
+extra_args = ["--fileset-reference", "/root/unixnuPad/out/build/ipsw/26C62/kernelcache.decompressed", "--allow-missing"]
+roots = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver",
+  "com.apple.driver.AppleMobileFileIntegrity",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOAVFamily",
+  "com.apple.iokit.IOAudio2Family",
+  "com.apple.iokit.IOCECFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOHDCPFamily",
+  "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.Libm",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+  "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOHIDEventDriver",
+  "com.apple.driver.AppleHIDALSService",
+  "com.apple.driver.AppleHIDKeyboard",
+  "com.apple.driver.AppleTopCaseHIDEventDriver",
+  "com.apple.iokit.IOUSBDeviceFamily",
+  "com.apple.driver.AppleUSBXDCI",
+  "com.apple.driver.AppleUSBDeviceMux",
+  "com.apple.iokit.IOUSBHostFamily",
+  "com.apple.driver.usb.AppleUSBXHCI",
+  "com.apple.driver.usb.AppleUSBHub",
+  "com.apple.driver.usb.AppleUSBHostCompositeDevice",
+  "com.apple.driver.usb.IOUSBHostHIDDevice",
+  "com.apple.driver.usb.AppleUSBHostBillboardDevice",
+  "com.apple.driver.usb.AppleUSBHostDeviceSupport",
+  "com.apple.driver.AppleUSBAudio",
+  "com.apple.driver.AppleUSBCardReader",
+  "com.apple.driver.AppleUSBMassStorageInterfaceNub",
+  "com.apple.iokit.IOUSBMassStorageDriver",
+  "com.apple.iokit.IOSCSIArchitectureModelFamily",
+  "com.apple.iokit.IOSCSIBlockCommandsDevice",
+  "com.apple.driver.usb.serial",
+  "!com.apple.driver.AppleOnboardSerial",
+  "!com.apple.driver.AppleSMC",
+]
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw"
+product = "iPad17,3"
+version = "27.0.1"
+build = "24A446"
+device_class = "j820ap"
+chip_id = 33090
+board_id = 12
+
+[root]
+os_volume_uuid = "2F8E6EED-68D5-4261-B8A3-12571BAA2DD4"
+os_image_sha256 = "8a12cdad43f8f0d33dadcf01a800a560222baf40c05f71374c460ba57ba3a739"
+systemos_volume_uuid = "F914C62A-AD00-47C6-8281-5746291C339A"
+systemos_image_sha256 = "d5b4873d35c85f96eaafaa31c59602b485afe33b5067eff1af67ba31204cdb4a"
+
+[device_tree]
+source = "device:dts/qvanise-ipados27.dts"
+include_dirs = ["soc:dts"]
+
+[userdata]
+first_lba = 3769068
+last_lba = 123786234
+lba_bytes = 4096
+
+[payload]
+tools = true
+volume = "UNIXNUPAD"
+size_mib = 256
+loader = "firmware"
+title = "UniXNU iPadOS 27 QVANISE (16 KiB)"
+kernel_args = [
+  "-v", "serial=3", "smp=1", "cpus=8",
+  "armcpu-edge=1", "armcpu-self-ipi=1", "armcpu-spi-ipi=1",
+  "native-source-storage=1", "native-ufs-root=1", "data-persist=2",
+  "offline-mobile-graphics-load=1", "offline-mobile-graphics-client=1",
+  "offline-legacy-register=1", "offline-legacy-gop=1",
+  "offline-legacy-unit-scale=2", "offline-legacy-pm=1",
+  "offline-legacy-validate=1", "offline-legacy-transfer=1",
+  "offline-legacy-cpu-present=1", "offline-legacy-phase=4",
+  "offline-key-events=1", "aks=1", "aks-sls=3",
+  "offline-hid-input=1", "offline-hid-home=1",
+  "qvanise-desktop-window=1", "qvanise-desktop-window-seconds=180",
+  "qvanise-boot-trace=1", "qvanise-scanout-capture=1",
+  "qvanise-a750-clock-observe=1", "qvanise-a750-cx-activate=1",
+  "qvanise-a750-gmu-clocks=1", "qvanise-a750-gmu-dma=1",
+  "qvanise-a750-gmu-firmware=1", "qvanise-a750-hfi-start=1",
+  "qvanise-a750-gx=1", "qvanise-a750-gpu-dma=1",
+  "qvanise-a750-cp=1", "qvanise-a750-zap=1",
+  "qvanise-a750-client-vm=1", "qvanise-a750-graphics=1",
+  "gpu-metal=1", "fb-gpu=1", "fb-bgra=1", "gpu-addon=1",
+  "vsync=120", "vsync-fixed=1",
+  "disable-watchdogd=1", "lite=1",
+  "timebase-hz=24000000", "vm_compression_limit=524288",
+]
+
+[payload.adt]
+chip_id = "8142"
+unique_chip_id = "required"
+owned_memory_size = "0x200000000"
+owned_memory_outside_ranges = 64
+root_match_volume_uuid = "2F8E6EED-68D5-4261-B8A3-12571BAA2DD4"
+
+[adt.root.string]
+model = "iPad17,3"
+target-type = "J820"
+compatible = "J820AP"
+manufacturer = "OnePlus"
+
+[adt.product.string]
+product-name = "OnePlus Pad Pro"
+product-description = "OnePlus Pad Pro QVANISE"
+artwork-display-gamut = "sRGB"
+
+[adt.product.u32]
+thin-bezel = 1
+
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+"kern.maxvnodes" = 65536
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
+
+[package]
+unixnu = "../sources/UniXNU"
+
+[package.defconfig]
+"ipados-27.0.1-24A446" = "qvanise_ipados27_defconfig"

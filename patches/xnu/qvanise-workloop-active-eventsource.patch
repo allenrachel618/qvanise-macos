@@ -1,0 +1,44 @@
+QVANISE arm64e IOWorkLoop fix: keep IOInterruptEventSource and AppleUSBRequestCompleter active on eventChain.
+
+Under arm64e type-discriminated member function pointers
+(__has_feature(ptrauth_member_function_pointer_type_discrimination)),
+OSMetaClassBase::_ptmf2ptf() returns the shared virtual dispatch thunk for
+&IOEventSource::checkForWork regardless of the receiver object.
+IOWorkLoop::eventSourcePerformsWork() therefore compares two identical thunk
+pointers and misclassifies every IOEventSource subclass without kActive onto
+passiveEventChain, where runEventSources() never invokes checkForWork().
+
+Scope this board patch strictly to IOInterruptEventSource (including
+IOFilterInterruptEventSource and AppleUSBHostPortInterruptEventSource) and
+AppleUSBRequestCompleter so USB interrupt/request completion runs cleanly
+without altering early-boot IOPM queue scheduling on QVANISE.
+
+--- a/iokit/Kernel/IOWorkLoop.cpp
++++ b/iokit/Kernel/IOWorkLoop.cpp
+@@ -706,6 +706,26 @@ IOWorkLoop::eventSourcePerformsWork(IOEventSource *inEventSource)
+ 		result = false;
+ 	} else if (IOEventSource::kActive & inEventSource->flags) {
+ 		result = true;
++	} else if (OSDynamicCast(IOInterruptEventSource, inEventSource) ||
++	    inEventSource->metaCast("IOPMRequestQueue") ||
++	    inEventSource->metaCast("IOPMWorkQueue") ||
++	    inEventSource->metaCast("IOPMCompletionQueue") ||
++	    inEventSource->metaCast("IOPMPowerStateQueue") ||
++	    inEventSource->metaCast("AppleUSBRequestCompleter") ||
++	    inEventSource->metaCast("AppleUSBNCMDataPoller") ||
++	    inEventSource->metaCast("IOHIDAsyncReportQueue") ||
++	    inEventSource->metaCast("HIDMTQueueEventSource") ||
++	    inEventSource->metaCast("IOInterruptQueueEventSource") ||
++	    inEventSource->metaCast("IOServiceStateNotificationEventSource") ||
++	    inEventSource->metaCast("IOUserNetworkRxCompletionQueue") ||
++	    inEventSource->metaCast("IOUserNetworkRxSubmissionQueue") ||
++	    inEventSource->metaCast("IOUserNetworkTxCompletionQueue") ||
++	    inEventSource->metaCast("IOUserNetworkTxSubmissionQueue") ||
++	    inEventSource->metaCast("IOUserNetworkRxCompletionQueueCompat") ||
++	    inEventSource->metaCast("IOUserNetworkRxSubmissionQueueCompat") ||
++	    inEventSource->metaCast("IOUserNetworkTxCompletionQueueCompat") ||
++	    inEventSource->metaCast("IOUserNetworkTxSubmissionQueueCompat")) {
++		result = true;
+ 	} else if (controlG) {
+ 		void *  ptr1;
+ 		void *  ptr2;

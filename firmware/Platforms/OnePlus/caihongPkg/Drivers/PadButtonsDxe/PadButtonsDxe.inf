@@ -1,0 +1,40 @@
+## @file
+#  QVANISE (caihong) SPMI hardware buttons (Volume Up/Down, Power) UEFI input driver.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010019
+  BASE_NAME      = PadButtonsDxe
+  FILE_GUID      = 6B4D2E91-3C7A-4F85-8E19-5A2C7D4E9103
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = PadButtonsEntry
+
+[Sources]
+  PadButtonsDxe.c
+
+[Packages]
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gEfiConsoleInDeviceGuid
+  gEfiEventExitBootServicesGuid
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleTextInProtocolGuid
+  gEfiSimpleTextInputExProtocolGuid
+
+[Depex]
+  gEfiTimerArchProtocolGuid

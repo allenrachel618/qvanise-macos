@@ -1,0 +1,4 @@
+# The shared macOS boot-progress patch expects this guarded call site.
+# CONFIG_XNU_QVANISE_PMGR=n keeps the callback absent from the compiled kernel.
+# The old SoC secondary-CPU patch is superseded by XNU 12377's machine config.
+soc:patches/xnu/qvanise-platform-power.patch

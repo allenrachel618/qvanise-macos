@@ -1,0 +1,299 @@
+Add MNT_UNION lower-mount fallback to volfs, vfs_getbyid, openbyid_np, and APFS bulk access fsctl.
+
+On QVANISE, "/" is an APFS MNT_UNION mount (SystemCryptex over the base
+Macintosh HD root volume), with macos-union-one-volume.patch reporting both
+layers under the union mount's fsid. Stock XNU's vnode_getfromid() (used by
+fsgetpath() and openbyid_np()) already falls back to the covered lower mount
+under CONFIG_UNION_MOUNTS when VFS_VGET() returns ENOENT, but three other
+ID-based VFS paths lacked that fallback:
+
+1. vfs_getrealpath_with_vp() (used by /.vol/<fsid>/<ino>) and vfs_getbyid()
+   in bsd/vfs/vfs_lookup.c, plus namei()'s volfs_vp identity check when a
+   covered lower-layer VDIR resolves to its merged upper union VDIR.
+2. vn_open_auth()'s VA_VAFILEID check (used by openbyid_np()) in
+   bsd/vfs/vfs_vnops.c for merged union VDIRs.
+3. fsctl_internal() in bsd/vfs/vfs_syscalls.c for APFSIOC_BULK_ACCESS
+   (0x80284a0d), which Spotlight's mds (si_apfs_check_perms) calls on "/" to
+   batch-check read access for OIDs. Without covered-mount fallback, apfs.kext
+   on the upper SystemCryptex layer returns ENOENT for every lower-layer
+   Macintosh HD inode (e.g. /System/Applications/*.app, Finder.app, /bin/sh),
+   causing mds/mds_stores to drop all built-in system apps from Spotlight and
+   mdls/mdfind results.
+
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
+@@ -751,8 +751,21 @@
+ 
+ 			if (volfs_vp) {
+ 				if (ndp->ni_vp != volfs_vp) {
+-					error = ENOENT;
+-					goto out_drop;
++					bool union_dir_match = false;
++#if CONFIG_UNION_MOUNTS
++					if (ndp->ni_vp != NULLVP &&
++					    vnode_isdir(ndp->ni_vp) && vnode_isdir(volfs_vp) &&
++					    ndp->ni_vp->v_mount != NULL &&
++					    (ndp->ni_vp->v_mount->mnt_flag & MNT_UNION) &&
++					    ndp->ni_vp->v_mount->mnt_vnodecovered != NULLVP &&
++					    vnode_mount(ndp->ni_vp->v_mount->mnt_vnodecovered) == volfs_vp->v_mount) {
++						union_dir_match = true;
++					}
++#endif /* CONFIG_UNION_MOUNTS */
++					if (!union_dir_match) {
++						error = ENOENT;
++						goto out_drop;
++					}
+ 				}
+ 				vnode_rele_ext(volfs_vp, O_EVTONLY, 0);
+ 				volfs_vp = NULLVP;
+@@ -2455,6 +2468,9 @@
+ 		return EINVAL;
+ 	}
+ 
++#if CONFIG_UNION_MOUNTS
++unionget:
++#endif /* CONFIG_UNION_MOUNTS */
+ 	/* Get the target vnode. */
+ 	if (ino == 2) {
+ 		error = VFS_ROOT(mp, vpp, ctx);
+@@ -2462,7 +2478,20 @@
+ 		error = VFS_VGET(mp, ino, vpp, ctx);
+ 	}
+ 
++#if CONFIG_UNION_MOUNTS
++	if (error == ENOENT && (mp->mnt_flag & MNT_UNION) && mp->mnt_vnodecovered != NULLVP) {
++		mount_t tmp = mp;
++		mp = vnode_mount(tmp->mnt_vnodecovered);
++		vfs_unbusy(tmp);
++		if (mp != NULL && vfs_busy(mp, LK_NOWAIT) == 0) {
++			goto unionget;
++		}
++	} else {
++		vfs_unbusy(mp);
++	}
++#else
+ 	vfs_unbusy(mp);
++#endif /* CONFIG_UNION_MOUNTS */
+ 	return error;
+ }
+ /*
+@@ -2524,6 +2553,9 @@
+ 		ino = strtouq(str, &str, 10);
+ 	}
+ 
++#if CONFIG_UNION_MOUNTS
++unionget:
++#endif /* CONFIG_UNION_MOUNTS */
+ 	/* Get the target vnode. */
+ 	if (ino == 2) {
+ 		struct vfs_attr vfsattr;
+@@ -2547,7 +2579,20 @@
+ 	} else {
+ 		error = VFS_VGET(mp, ino, &vp, ctx);
+ 	}
++#if CONFIG_UNION_MOUNTS
++	if (error == ENOENT && (mp->mnt_flag & MNT_UNION) && mp->mnt_vnodecovered != NULLVP) {
++		struct mount *tmp = mp;
++		mp = vnode_mount(tmp->mnt_vnodecovered);
++		vfs_unbusy(tmp);
++		if (mp != NULL && vfs_busy(mp, LK_NOWAIT) == 0) {
++			goto unionget;
++		}
++	} else {
++		vfs_unbusy(mp);
++	}
++#else
+ 	vfs_unbusy(mp);
++#endif /* CONFIG_UNION_MOUNTS */
+ 	if (error) {
+ 		goto out;
+ 	}
+--- a/bsd/vfs/vfs_syscalls.c	2026-12-21 02:23:55.474542878 +0900
++++ b/bsd/vfs/vfs_syscalls.c	2026-12-27 00:36:07.166964609 +0900
+@@ -13597,6 +13597,146 @@
+ /*
+  * Make a filesystem-specific control call:
+  */
++#if CONFIG_UNION_MOUNTS
++#define OPD_APFSIOC_BULK_ACCESS_64      0x80284a0dUL
++#define OPD_APFS_BULK_ACCESS_MAX_COUNT  16384U
++#define OPD_APFS_BULK_ACCESS_MAX_DIRMAP (256U * 1024U)
++
++struct opd_apfs_bulk_access_args {
++	uint32_t        count;
++	uint32_t        dirmap_size;
++	user64_addr_t   oids;
++	user64_addr_t   results;
++	user64_addr_t   dirmap;
++	uint64_t        flags;
++};
++
++_Static_assert(sizeof(struct opd_apfs_bulk_access_args) == 40,
++    "opd_apfs_bulk_access_args size mismatch");
++
++static void
++fsctl_union_apfs_bulk_access(vnode_t vp, u_long cmd, caddr_t data, int options, vfs_context_t ctx)
++{
++	const struct opd_apfs_bulk_access_args *args =
++	    (const struct opd_apfs_bulk_access_args *)data;
++	uint8_t *upper_res = NULL, *lower_res = NULL;
++	uint8_t *upper_dm = NULL, *lower_dm = NULL;
++	uint32_t count = args->count;
++	uint32_t dm_size = args->dirmap_size;
++	bool has_enoent = false;
++	bool modified_user = false;
++	mount_t next_mp;
++
++	if (count == 0 || count > OPD_APFS_BULK_ACCESS_MAX_COUNT ||
++	    args->oids == 0 || args->results == 0) {
++		return;
++	}
++
++	upper_res = kalloc_data(count, Z_WAITOK);
++	if (upper_res == NULL) {
++		return;
++	}
++	if (copyin(args->results, upper_res, count) != 0) {
++		goto out;
++	}
++	for (uint32_t i = 0; i < count; i++) {
++		if (upper_res[i] == ENOENT) {
++			has_enoent = true;
++			break;
++		}
++	}
++	if (!has_enoent) {
++		goto out;
++	}
++
++	lower_res = kalloc_data(count, Z_WAITOK);
++	if (lower_res == NULL) {
++		goto out;
++	}
++
++	if (args->dirmap != 0 && dm_size > 0 && dm_size <= OPD_APFS_BULK_ACCESS_MAX_DIRMAP) {
++		upper_dm = kalloc_data(dm_size, Z_WAITOK);
++		lower_dm = kalloc_data(dm_size, Z_WAITOK);
++		if (upper_dm == NULL || lower_dm == NULL ||
++		    copyin(args->dirmap, upper_dm, dm_size) != 0) {
++			if (upper_dm != NULL) {
++				kfree_data(upper_dm, dm_size);
++				upper_dm = NULL;
++			}
++			if (lower_dm != NULL) {
++				kfree_data(lower_dm, dm_size);
++				lower_dm = NULL;
++			}
++		}
++	}
++
++	next_mp = (vp->v_mount != NULL && (vp->v_mount->mnt_flag & MNT_UNION) &&
++	    vp->v_mount->mnt_vnodecovered != NULLVP) ?
++	    vnode_mount(vp->v_mount->mnt_vnodecovered) : NULL;
++
++	while (has_enoent && next_mp != NULL && next_mp != vp->v_mount) {
++		if (vfs_busy(next_mp, LK_NOWAIT) != 0) {
++			break;
++		}
++		mount_t following_mp = ((next_mp->mnt_flag & MNT_UNION) &&
++		    next_mp->mnt_vnodecovered != NULLVP) ?
++		    vnode_mount(next_mp->mnt_vnodecovered) : NULL;
++		if (following_mp == next_mp) {
++			following_mp = NULL;
++		}
++
++		vnode_t lower_rvp = NULLVP;
++		int lerr = VFS_ROOT(next_mp, &lower_rvp, ctx);
++		if (lerr == 0 && lower_rvp != NULLVP) {
++			struct opd_apfs_bulk_access_args largs = *args;
++			modified_user = true;
++			lerr = VNOP_IOCTL(lower_rvp, cmd, (caddr_t)&largs, options, ctx);
++			vnode_put(lower_rvp);
++			if (lerr == 0 && copyin(args->results, lower_res, count) == 0) {
++				has_enoent = false;
++				for (uint32_t i = 0; i < count; i++) {
++					if (upper_res[i] == ENOENT && lower_res[i] != ENOENT) {
++						upper_res[i] = lower_res[i];
++					}
++					if (upper_res[i] == ENOENT) {
++						has_enoent = true;
++					}
++				}
++				if (upper_dm != NULL && lower_dm != NULL &&
++				    copyin(args->dirmap, lower_dm, dm_size) == 0) {
++					for (uint32_t j = 0; j < dm_size; j++) {
++						upper_dm[j] |= lower_dm[j];
++					}
++				}
++			}
++		}
++		vfs_unbusy(next_mp);
++		next_mp = following_mp;
++	}
++
++	if (modified_user) {
++		(void)copyout(upper_res, args->results, count);
++		if (upper_dm != NULL) {
++			(void)copyout(upper_dm, args->dirmap, dm_size);
++		}
++	}
++
++out:
++	if (lower_dm != NULL) {
++		kfree_data(lower_dm, dm_size);
++	}
++	if (upper_dm != NULL) {
++		kfree_data(upper_dm, dm_size);
++	}
++	if (lower_res != NULL) {
++		kfree_data(lower_res, count);
++	}
++	if (upper_res != NULL) {
++		kfree_data(upper_res, count);
++	}
++}
++#endif /* CONFIG_UNION_MOUNTS */
++
+ /* ARGSUSED */
+ static int
+ fsctl_internal(proc_t p, vnode_t *arg_vp, u_long cmd, user_addr_t udata, u_long options, vfs_context_t ctx)
+@@ -13891,6 +14031,13 @@
+ 		}
+ 		/* Invoke the filesystem-specific code */
+ 		error = VNOP_IOCTL(vp, cmd, data, (int)options, ctx);
++#if CONFIG_UNION_MOUNTS
++		if (error == 0 && is64bit && cmd == OPD_APFSIOC_BULK_ACCESS_64 &&
++		    vp->v_mount != NULL && (vp->v_mount->mnt_flag & MNT_UNION) &&
++		    vp->v_mount->mnt_vnodecovered != NULLVP) {
++			fsctl_union_apfs_bulk_access(vp, cmd, data, (int)options, ctx);
++		}
++#endif /* CONFIG_UNION_MOUNTS */
+ 	}
+ 	} /* end switch stmt */
+ 
+--- a/bsd/vfs/vfs_vnops.c	2026-12-20 04:54:34.073584520 +0900
++++ b/bsd/vfs/vfs_vnops.c	2026-12-27 00:36:07.167119963 +0900
+@@ -676,9 +676,20 @@
+ 		}
+ 
+ 		if (tmp_vp != vp) {
+-			vnode_put(tmp_vp);
+-			error = ERECYCLE;
+-			goto bad;
++			bool union_dir_match = false;
++#if CONFIG_UNION_MOUNTS
++			if (vp != NULLVP && vnode_isdir(vp) && vnode_isdir(tmp_vp) &&
++			    vp->v_mount != NULL && (vp->v_mount->mnt_flag & MNT_UNION) &&
++			    vp->v_mount->mnt_vnodecovered != NULLVP &&
++			    vnode_mount(vp->v_mount->mnt_vnodecovered) == tmp_vp->v_mount) {
++				union_dir_match = true;
++			}
++#endif /* CONFIG_UNION_MOUNTS */
++			if (!union_dir_match) {
++				vnode_put(tmp_vp);
++				error = ERECYCLE;
++				goto bad;
++			}
+ 		}
+ 		vnode_put(tmp_vp);
+ 	}

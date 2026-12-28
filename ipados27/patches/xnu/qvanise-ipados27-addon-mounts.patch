@@ -1,0 +1,65 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8738,8 +8738,46 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+ 	native_gpu_addon_mount(p, scratch, 0xe00, floating_source, sizeof(floating_source), floating_point, sizeof(floating_point),
+ 	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17-1032w-1376h@2x~ipad.wallpaper/"
+ 	    "7570.iPadOS_17_Floating-1032w-1376h@2x~ipad.ca/assets/Red Light.HEIC",
+ 	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17-1032w-1376h@2x~ipad.wallpaper/"
+ 	    "7570.iPadOS_17_Floating-1032w-1376h@2x~ipad.ca/Red-Light.png", &native_gpu_addon5_stage, &native_gpu_addon5_status);
++	/* QVANISE CoreAudio HAL plug-in alongside Apple's system audio plug-ins. */
++	static const char audio_source[] = "/private/var/ngpu/audio", audio_point[] = "/System/Library/Audio/Plug-Ins/HAL";
++	static volatile int audio_stage, audio_status;
++	native_gpu_addon_mount(p, scratch, 0xa00, audio_source, sizeof(audio_source), audio_point, sizeof(audio_point),
++	    "/System/Library/Audio/Plug-Ins/HAL/BuiltinAudioPlugin.driver",
++	    "/System/Library/Audio/Plug-Ins/HAL/QvaniseAudio.driver/Info.plist", &audio_stage, &audio_status);
++	printf("qvanise-audio: HAL mount stage %d status %d\n", audio_stage, audio_status);
++	/* Merged launchd cache (adds org.unixnu.wifi.supplicant + com.apple.BlueTool overrides). */
++	static const char wifi_xpc_source[] = "/private/var/ngpu/xpc", wifi_xpc_point[] = "/System/Library/xpc";
++	static volatile int wifi_cache_stage, wifi_cache_status;
++	native_gpu_addon_mount(p, scratch, 0x600, wifi_xpc_source, sizeof(wifi_xpc_source),
++	    wifi_xpc_point, sizeof(wifi_xpc_point), "/System/Library/xpc/foreground_user_endpoints.plist",
++	    "/System/Library/xpc/launchd.plist", &wifi_cache_stage, &wifi_cache_status);
++	printf("qvanise-wifi: launchd cache mount stage %d status %d\n", wifi_cache_stage, wifi_cache_status);
++	/* Wi-Fi supplicant executable in /usr/libexec. */
++	static const char wifi_bin_source[] = "/private/var/ngpu/wifi-bin", wifi_bin_point[] = "/usr/libexec";
++	static volatile int wifi_bin_stage, wifi_bin_status;
++	native_gpu_addon_mount(p, scratch, 0x600, wifi_bin_source, sizeof(wifi_bin_source),
++	    wifi_bin_point, sizeof(wifi_bin_point), "/usr/libexec/launchd_cache_loader",
++	    "/usr/libexec/unixnu-wpa_supplicant", &wifi_bin_stage, &wifi_bin_status);
++	printf("qvanise-wifi: service executable mount stage %d status %d\n", wifi_bin_stage, wifi_bin_status);
++	/* Bluetooth capability library (/usr/lib) and BlueTool/bluetoothd (/usr/sbin). */
++	static const char bt_lib_source[] = "/private/var/ngpu/bluetooth-lib", bt_lib_point[] = "/usr/lib";
++	static const char bt_bin_source[] = "/private/var/ngpu/bluetooth-bin", bt_bin_point[] = "/usr/sbin";
++	static volatile int bt_lib_stage, bt_lib_status, bt_bin_stage, bt_bin_status;
++	native_gpu_addon_mount(p, scratch, 0x600, bt_lib_source, sizeof(bt_lib_source),
++	    bt_lib_point, sizeof(bt_lib_point), "/usr/lib/dyld", "/usr/lib/QcaBTType0.dylib", &bt_lib_stage, &bt_lib_status);
++	if (bt_lib_stage == 5 && !bt_lib_status) {
++		native_gpu_addon_mount(p, scratch, 0x600, bt_bin_source, sizeof(bt_bin_source),
++		    bt_bin_point, sizeof(bt_bin_point), "/usr/sbin/notifyd", "/usr/sbin/QcaBluetooth.runtime", &bt_bin_stage, &bt_bin_status);
++	}
++	printf("qvanise-bt: runtime library=%d/%d executables=%d/%d\n", bt_lib_stage, bt_lib_status, bt_bin_stage, bt_bin_status);
++	extern volatile int qvanise_addon_mounts[10];
++	qvanise_addon_mounts[0] = audio_stage; qvanise_addon_mounts[1] = audio_status;
++	qvanise_addon_mounts[2] = wifi_cache_stage; qvanise_addon_mounts[3] = wifi_cache_status;
++	qvanise_addon_mounts[4] = wifi_bin_stage; qvanise_addon_mounts[5] = wifi_bin_status;
++	qvanise_addon_mounts[6] = bt_lib_stage; qvanise_addon_mounts[7] = bt_lib_status;
++	qvanise_addon_mounts[8] = bt_bin_stage; qvanise_addon_mounts[9] = bt_bin_status;
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1648,4 +1648,11 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate,
+ 	int error = 0;
+ 	bool proc_exiting = false;
+ 
++	{
++		extern void qvanise_note_daemon_exit(const char *comm, int pid, int rv, uint32_t ns, uint64_t code);
++		qvanise_note_daemon_exit(p->p_comm, proc_getpid(p), rv,
++		    exit_reason ? exit_reason->osr_namespace : 0u,
++		    exit_reason ? exit_reason->osr_code : 0ULL);
++	}
++
+ #if DEVELOPMENT || DEBUG

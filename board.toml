@@ -1,0 +1,185 @@
+# qvanise (nubia Pad Pro NT01 / PQ83P02) — macOS 27.3 independent port
+# Baseline: breezeczz/UniXNU-caihong (private non-commercial research copy).
+# Stage 1 direct-UFS configuration: 16 KiB kernel + MCQ direct UFS + one-time GPT/APFS
+# init, hardware-verified qvanise fields, explicit TODOs only for runner-generated hashes.
+schema_version = 2
+
+[board]
+example = false
+name = "qvanise"
+soc = "SM8650"
+soc_source = "sm8650"
+os_profile = "macos-27.3-26C5035r"
+description = "nubia Pad Pro NT01 (PQ83P02), SM8650 + Adreno 750, native 16 KiB macOS port"
+# Upstream platform kit/component compatibility names belong in host-only local.toml
+# ([upstream_bridge]); this repository keeps qvanise naming only.
+kit = "qvanise"
+
+[arch]
+# Implemented by upstream arm64e series patch arm64-bcm2837-16k-option.patch
+# plus configs/qvanise_macos_defconfig; compile-time audit PASS (see logs/16k-check-qvanise/granules.json).
+page_size = 16384
+
+[components]
+# Stage 1: direct-UFS/watchdog/source-storage components; ICE disabled by default.
+# Stage 2: evaluate QvaniseHidInput, QvaniseNovatekTouch, unixnu-coverd, Route 3 NativeMetal.
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QvaniseUfs", "QcomGeniSpi", "GopFramebuffer", "VerifiedRoot"]
+
+[kernel]
+defconfig = "qvanise_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+# Upstream arm64e series already contains arm64-bcm2837-16k-option.patch (90 patches);
+# qvanise macOS uses arch+os series only, no device-specific patch series.
+patch_series = ["arch:patches/xnu/series", "os:patches/xnu/series"]
+# Stage 1 direct-UFS archives: PadUfsMcq.inc / PadUfsIce.inc (ICE default off) /
+# DirectUfsData.inc / PadWatchdog.cpp are adapted in package/ and linked via
+# -DXNU_PAD_DIRECT_UFS=1 plus CONFIG_XNU_EXTRA_LD_ARCHIVES in qvanise_macos_defconfig.
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "build_pad_armdtplatform.py",
+  "component:ArmCpu",
+  "component:SoftwareAES",
+  "build-software-aes-bindings.py",
+  "build-libpthread-kernel.py",
+  "build_pad_kernel_support.py",
+  "build_pad_source_storage.py",
+  "build_pad_pmgr.py",
+  "build_pad_watchdog.py",
+  "build_pad_display.py",
+]
+embedded_components = { ArmDTPlatform = "build_pad_armdtplatform.py", QvaniseUfs = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
+
+[kernel.prelink]
+# TODO(runner): recompute on the macOS runner after the 16 KiB qvanise kernel links;
+# never fabricate these values. scripts/verify_qvanise_stage1.py checks the guard.
+tool = "scripts/prelink_pad_kernel.py"
+kernelcache_sha256 = "REPLACE_WITH_QVANISE_MACOS_KERNELCACHE_SHA256"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=REPLACE_WITH_QVANISE_ADDRESS"
+
+[ipsw]
+# LOCKED 2026-12-28 23:50: 26C62 is the sole macOS IPSW baseline (user decision).
+# Verified HTTP 200, 25,967,679,363 B (~24.18 GiB). UniXNU Ipsw fetches only required
+# components via HTTP Range into out/ipsw/26C62/; full local download is NOT required.
+# Direct UFS + one-time 82 GiB APFS Data partition; no Data RAM seed, no data-reset=1.
+url = "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw"
+build = "26C62"
+
+[root]
+# Verified 2026-12-29: all 6 pins match the 26C62 mainline IPSW baseline (caihong-base/board.toml [root]); injected into the kernel by unixnu/kernel.py.
+os_volume_uuid = "A1F403C5-3F35-493E-9265-223E2549ECF9"
+os_image_sha256 = "09751f838c922bc2fcd0f96263691e4e65935b12cc21255aabd0ed82421cc6db"
+systemos_volume_uuid = "43687859-CAD9-420B-B162-FBF59D0D016C"
+systemos_image_sha256 = "f256a51d353572172d90366446f569b75ea23dd31b61453a086154e588c4a97c"
+app_volume_uuid = "F6E84ED8-DAA3-4414-81E8-D96CF0DBFFBA"
+app_image_sha256 = "39d84bfdfb7ed778ee7e9b3340a20b2dbfe4bb4c9c092d47d0f5ffa9931b479e"
+
+[device_tree]
+source = "device:dts/qvanise.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+config = "qvanise"
+dsc = "Platforms/Xiaomi/qvanisePkg/qvanise.dsc"
+fd = "Build/qvaniseXnuFirstEntry/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
+preflight = []
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = ["{uefi}", "{uefi}/Platforms/Xiaomi", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample", "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium", "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Platforms/Xiaomi", "{uefi}/Silicium-ACPI/Silicon/Qualcomm"]
+
+[firmware.defines]
+DEVICE_MODEL = "qvanise"
+BUILDID_STRING = "qvanise-macos-research"
+ENABLE_SECUREBOOT = "0"
+
+[bootimg]
+dtb = "build/qvanise/qvanise.dtb"
+
+[bootimg.image]
+# TODO(stage1): verify Android transport base against qvanise UEFI.
+base = 0xA7100000
+pagesize = 4096
+header_version = 4
+
+[userdata]
+# Captured read-only from live GPT on 2026-12-28 (LBA = 4096 B, entry 12):
+# UFS 512 GB nominal (511.86 GB raw), userdata = LBA 0x326428..0x7641ffa
+# (3302440..124002298, 460.433 GiB). This supersedes the stale 3094592..64007162
+# / entry 28 note in the iPadOS line; do NOT copy that old geometry here.
+# caihong's 100 GiB direct-UFS layout (1+17+82 GiB) carved from the tail starts
+# at LBA 97787899 (0x5d41ffb); NOT written to device. See qvanise-hardware.json.
+first_lba = 3302440
+last_lba = 124002298
+lba_bytes = 4096
+
+[payload]
+tools = true
+volume = "QVANISEESP"
+size_mib = 1024
+timeout = 3
+loader = "firmware"
+title = "UniXNU macOS qvanise (16 KiB direct UFS 4.0 bring-up)"
+# Stage 1 canonical args from scripts/qvanise_kernel_args.py (75 entries).
+# Direct UFS uses one-time GPT/APFS initialization (scripts/prepare_qvanise_ufs_gpt.py),
+# NOT data-reset=1; ICE stays off (qvanise-ufs-ice=0) until keyslot/LUN mapping is verified.
+kernel_args = ["-v", "serial=3", "vc-text=1", "exec-log=1", "smp=1", "armcpu-edge=1", "armcpu-diagnostics=1", "timebase-hz=24000000", "vm_compression_limit=524288", "kern.compressor_pool_multiplier=4", "vm-swapin-io=1", "vmm-hide=corebrightnessd,Weather", "native-source-storage=1", "native-ufs-root=1", "pmgr=2", "data-persist=2", "cpus=8", "armcpu-self-ipi=1", "armcpu-spi-ipi=1", "qvanise-ufs-ice=0", "uefi-watchdog=1", "debug=0x14e", "kt_fixed_zones=120", "-no_slto_panic", "use_contiguous_hint=0", "offline-mobile-graphics-load=1", "offline-mobile-graphics-client=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-cpu-present=1", "offline-legacy-phase=4", "offline-key-events=1", "aks=1", "aks-sls=3", "offline-hid-input=1", "offline-hid-home=1", "touch=4", "touch-hid=1", "buttons=1", "keyboard=1", "log=1", "backlight=1", "cpufreq=4", "dpu-scanout=2", "no-lc=1", "vsync=120", "vsync-fixed=1", "usb=1", "adsp=2", "audio=12", "wifi=5", "ethernet=1", "bluetooth=1", "apfs-boot-shim=1", "fb-half=2", "gpu-power=9", "gpu-metal=1", "fb-gpu=1", "fb-bgra=1", "gpu-dcvs=1", "gpu-addon=1", "ca-triple-buffer=1", "ca-free-wakeup=1", "diag=1", "diag-export=7140", "gpu-trace=1", "log-gpu=1", "log-video=1", "log-bluetooth=3", "build-tag=s00000", "ci-mps=0"]
+
+[payload.adt]
+# qvanise chip_id from iPadOS board.toml (8142), NOT caihong QVANISE (6050).
+chip_id = "8142"
+unique_chip_id = "required"
+# Live /proc/iomem (2026-12-28) shows a 16 GiB SM8650 map DIFFERENT from caihong:
+# low 2 GiB at 0x80000000..0xffffffff + high 14 GiB at 0x880000000..0xbffffffff
+# (a 30 GiB address hole 0x100000000..0x87fffffff must be excluded in the ADT).
+# darwinboot-memory-size = high - upper_start = 0x380000000 (14 GiB); dram-base
+# = 0x80000000 and dram-size spans 0xb80000000 with exclusions. Do NOT assume
+# caihong's contiguous 0x100000000..0x480000000 layout. See qvanise-hardware.json.
+# scripts/qvanise_adt_dram.py patches dram-base/dram-size/darwinboot-memory-size
+# in the generated ADT and self-checks against qvanise-hardware.json.
+owned_memory_size = "0x380000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+loader_inputs = true
+root_match_volume_uuid = "A1F403C5-3F35-493E-9265-223E2549ECF9"
+
+[adt.chosen.string]
+boot-uuid = "A1F403C5-3F35-493E-9265-223E2549ECF9"
+apfs-preboot-uuid = "A1F403C5-3F35-493E-9265-223E2549ECF9"
+
+[adt.root.string]
+model = "NT01"
+target-type = "qvanise"
+target-sub-type = "PQ83P02"
+compatible = "nubia,qvanise"
+manufacturer = "nubia"
+
+[adt.product.string]
+product-name = "nubia Pad Pro"
+product-description = "nubia Pad Pro NT01 (qvanise)"
+unique-model = "PQ83P02"
+artwork-display-gamut = "Display P3"
+
+[adt.defaults.u32]
+sleep-disabled = 1
+# XNU unix_startup.c: desiredvnodes = sane_size / 65536 + 1024.
+# Live HyperOS MemTotal = 15707852 kB (14.98 GiB) -> theoretical 246459;
+# caihong 16 GiB tuned value = 227423 adopted conservatively until the 16 KiB
+# kernel boots and sysctl kern.maxvnodes / hw.memsize can be read directly.
+"kern.maxvnodes" = 227423
+
+[payload.runtime]
+tool = "scripts/build_pad_boot_runtime.py"
+target = "macos27"
+build = "26C62"
+data_seed_tool = "scripts/make-macos-data-seed.py"
+data_gib = 32
+skip_setup = false
+boot_shims = true
+gpu_addon = true
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+
+[package]
+unixnu = "../../UniXNU"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "qvanise_macos_defconfig"

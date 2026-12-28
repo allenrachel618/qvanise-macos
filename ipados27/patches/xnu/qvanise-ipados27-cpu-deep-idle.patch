@@ -1,0 +1,107 @@
+QVANISE iPadOS 27 CPU hardware deep idle hooks (PSCI CPU_SUSPEND rail-pc / cluster collapse).
+
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -100,6 +100,10 @@
+ extern void __attribute__((noreturn)) arm64_prepare_for_sleep(boolean_t deep_sleep);
+ #endif
+ extern void arm64_force_wfi_clock_gate(void);
++boolean_t (*arm64_platform_idle_hook)(int cpu_num, uint64_t delta_ns) = NULL;
++void (*arm64_platform_idle_resume_hook)(int cpu_num, boolean_t from_reset) = NULL;
++boolean_t qvanise_want_specres = FALSE;
++uint64_t qvanise_cpu_prepare_deep_idle(void);
+ #if defined(APPLETYPHOON)
+ // <rdar://problem/15827409>
+ extern void typhoon_prepare_for_wfi(void);
+@@ -611,7 +615,23 @@
+ #if HAS_RETENTION_STATE
+ 		arm64_retention_wfi();
+ #else
+-		__builtin_arm_wfi();
++		boolean_t (*idle_hook)(int, uint64_t) = os_atomic_load(&arm64_platform_idle_hook, acquire);
++		if (wfi == 1 && idle_hook != NULL && cpu_data_ptr->cpu_reset_handler != 0) {
++			uint64_t delta_ns = UINT64_MAX;
++			if (cpu_data_ptr->rtcPop != EndOfAllTime) {
++				uint64_t now_abs = mach_absolute_time();
++				if (cpu_data_ptr->rtcPop <= now_abs) {
++					delta_ns = 0;
++				} else {
++					absolutetime_to_nanoseconds(cpu_data_ptr->rtcPop - now_abs, &delta_ns);
++				}
++			}
++			if (delta_ns == 0 || !idle_hook(cpu_data_ptr->cpu_number, delta_ns)) {
++				__builtin_arm_wfi();
++			}
++		} else {
++			__builtin_arm_wfi();
++		}
+ #endif
+ 
+ #if defined(APPLETYPHOON)
+@@ -661,6 +681,11 @@
+ 
+ 	assert(exception_stack_pointer() != 0);
+ 
++	void (*resume_hook)(int, boolean_t) = os_atomic_load(&arm64_platform_idle_resume_hook, acquire);
++	if (resume_hook != NULL) {
++		resume_hook(cpu_data_ptr->cpu_number, from_reset);
++	}
++
+ 	/* Back from WFI, unlock OSLAR and EDLAR. */
+ 	if (from_reset) {
+ 		configure_coresight_registers(cpu_data_ptr);
+@@ -716,6 +741,44 @@
+ 	slot[11] = __builtin_arm_rsr64("SCTLR_EL1");
+ }
+ 
++uint64_t
++qvanise_cpu_prepare_deep_idle(void)
++{
++#if CONFIG_SPTM
++	return 0;
++#else
++	extern boot_args const_boot_args;
++	extern pmap_paddr_t cpu_ttep;
++	const vm_address_t expected_handler = ml_static_vtop((vm_offset_t)&resume_idle_cpu);
++	const unsigned int max_cpu = ml_get_max_cpu_number();
++
++	for (unsigned int i = 0; i <= max_cpu && i < MAX_CPUS; ++i) {
++		cpu_data_t *cdp = CpuDataEntries[i].cpu_data_vaddr;
++		if (cdp == NULL) {
++			continue;
++		}
++		if (cdp->cpu_reset_handler != expected_handler) {
++			cdp->cpu_reset_handler = expected_handler;
++		}
++		clean_dcache((vm_offset_t)cdp, sizeof(cpu_data_t), FALSE);
++	}
++
++	clean_dcache((vm_offset_t)&LowResetVectorBase, 0x10000, FALSE);
++	clean_dcache((vm_offset_t)&ResetHandlerData, sizeof(ResetHandlerData), FALSE);
++	clean_dcache((vm_offset_t)&const_boot_args, sizeof(const_boot_args), FALSE);
++	clean_dcache((vm_offset_t)CpuDataEntries, sizeof(CpuDataEntries), FALSE);
++	clean_dcache((vm_offset_t)&cpu_ttep, sizeof(cpu_ttep), FALSE);
++#if HAS_NATIVE_PAC
++	extern uint64_t native_pac_keys[];
++	clean_dcache((vm_offset_t)native_pac_keys, 11 * sizeof(uint64_t), FALSE);
++#endif
++	__builtin_arm_dsb(DSB_SY);
++	__builtin_arm_isb(ISB_SY);
++
++	return (uint64_t)ml_static_vtop((vm_offset_t)&LowResetVectorBase);
++#endif
++}
++
+ void
+ cpu_init(void)
+ {
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -876,6 +876,7 @@
+ 	}
+ 
+ 	fiq_context_init(FALSE);
++	ClearIdlePop(FALSE);
+ 
+ 	cpu_idle_exit(TRUE);
+ }

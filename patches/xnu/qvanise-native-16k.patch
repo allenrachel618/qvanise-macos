@@ -1,0 +1,16 @@
+Forward -DXNU_BOARD_QVANISE=1 into assembly SFLAGS_GEN alongside upstream
+arm64-bcm2837-16k-option.patch (-DXNU_ARM64_16K_PAGES=1) so board-gated
+macros in BCM2837.h stay consistent across C, genassym, and assembly.
+
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -855,7 +855,8 @@
+ # Default SFLAGS
+ #
+ SFLAGS_GEN = -D__ASSEMBLER__ -DASSEMBLER $(OTHER_CFLAGS) \
+-	     $(filter -DXNU_ARM64_16K_PAGES=1,$(CFLAGS_EXTRA))
++	     $(filter -DXNU_ARM64_16K_PAGES=1,$(CFLAGS_EXTRA)) \
++	     $(filter -DXNU_BOARD_QVANISE=1,$(CFLAGS_EXTRA))
+ 
+ SFLAGS_RELEASE	=
+ SFLAGS_DEVELOPMENT	=

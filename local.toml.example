@@ -1,0 +1,16 @@
+# Copy to local.toml for host-only source paths. These do not change source pins.
+[[source]]
+name = "sm8550"
+kind = "soc"
+local = "sources/UniXNU-sm8550-common"
+
+[[source]]
+name = "xnu"
+kind = "refer"
+local = "sources/xnu-git"
+
+# Host-only upstream platform compatibility (never commit private paths):
+# [upstream_bridge]
+# kit = "<upstream platform kit>"
+# component_ufs = "<upstream UFS component>"
+# source_storage_builder = "<upstream storage builder script>"

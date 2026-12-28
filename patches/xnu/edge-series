@@ -1,0 +1,14 @@
+# QVANISE edge-scheduler and board-only XNU patches on top of upstream UniXNU.
+# All 28 former upstream-*.patch files plus sched-clutch-tg (arm64-connectivity-tg-isolation)
+# and ktrace-bg-policy (native-ktrace-bg-policy) are now natively in upstream UniXNU.
+qvanise-edge-scheduler.patch
+qvanise-bindfs-mount-label.patch
+qvanise-assets-staging-reclaim.patch
+qvanise-strip-dev-ubsan.patch
+qvanise-armv9-specres-and-pmuv3.patch
+qvanise-cpu-deep-idle.patch
+qvanise-platform-sleep.patch
+qvanise-repair-roleaccount-staging.patch
+qvanise-pmap-batch-wimg-flush.patch
+qvanise-builtin-boot-args.patch
+qvanise-volfs-union-fallback.patch

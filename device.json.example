@@ -1,0 +1,8 @@
+{
+  "device_key": "unixnupad",
+  "label": "QVANISE",
+  "adb_serial": "REPLACE_WITH_YOUR_ADB_SERIAL",
+  "fastboot_serial": "REPLACE_WITH_YOUR_FASTBOOT_SERIAL",
+  "reserved_cdc_serial": "UNIXNUPADDBG001",
+  "adb_tls_guid": ""
+}

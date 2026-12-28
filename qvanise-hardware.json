@@ -1,0 +1,75 @@
+{
+  "device": "nubia Pad Pro NT01 (qvanise / PQ83P02)",
+  "captured_at": "2026-12-28 22:40 GMT+8",
+  "capture_mode": "read-only ADB over HyperOS 17 (release=17, boot_completed=1, slot=_a, KernelSU uid=0 for /proc/iomem, GPT LBA1..33, UFS sysfs)",
+  "ram": {
+    "marketing_gib": 16,
+    "memtotal_kb": 15707852,
+    "memtotal_bytes": 16084840448,
+    "iomem_system_ram_entries": 46,
+    "iomem_system_ram_sum_bytes": 16384659456,
+    "low_window": { "base": "0x80000000", "end_exclusive": "0x100000000", "size": "0x80000000" },
+    "high_window": { "base": "0x880000000", "end_exclusive": "0xc00000000", "size": "0x380000000" },
+    "dram_base": "0x80000000",
+    "dram_size_spanning_hole": "0xb80000000",
+    "address_hole": { "base": "0x100000000", "end_exclusive": "0x880000000", "size": "0x780000000" },
+    "darwinboot_memory_size": "0x380000000",
+    "initial_handoff_bank": { "base": "0x80000000", "size": "0x80000000" },
+    "low_reserved_holes_from_dt": [
+      { "base": "0xb8000000", "size": "0x2b00000", "name": "cont_splash_region" },
+      { "base": "0x9b09a000", "size": "0x2000", "name": "gpu_micro_code_region" },
+      { "base": "0x81c60000", "size": "0x20000", "name": "aop_cmd_db" }
+    ],
+    "maxvnodes": {
+      "formula": "sane_size / 65536 + 1024 (bsd/dev/unix_startup.c:182)",
+      "theoretical_from_linux_memtotal": 246459,
+      "conservative_config_value": 227423,
+      "note": "XNU sane_size differs from Linux MemTotal; calibrate via sysctl kern.maxvnodes after 16K boot"
+    }
+  },
+  "ufs": {
+    "controller_mmio": "0x1d84000",
+    "controller_size": "0x3000",
+    "ice_mmio": "0x1d88000",
+    "ice_size": "0x10000",
+    "compatible": "qcom,sm8650-ufshc",
+    "specification_version": "0x0400",
+    "ufs_generation": "UFS 4.0",
+    "manufacturer_id": "0x01CE",
+    "vendor": "SK Hynix",
+    "model": "KLUFG4NHHB-F0G1",
+    "number_of_luns": 6,
+    "queue_depth": 64,
+    "ufs_features": "0x33",
+    "max_number_of_contexts": 5,
+    "raw_device_capacity_blocks_512b": "0x3B96C000",
+    "raw_device_capacity_bytes": 511864471552,
+    "sda_size_512b_sectors": 992018432,
+    "sda_logical_block_size": 4096,
+    "capabilities": { "clock_scaling": 0, "write_booster": 1 },
+    "mcq_ice_keyslot_map": "NOT READABLE from HyperOS userspace; requires UEFI-side read-only inspection"
+  },
+  "gpt": {
+    "lba_bytes": 4096,
+    "first_usable_lba": 6,
+    "last_usable_lba": 124002298,
+    "partition_entry_count": 32,
+    "partition_entry_size": 128,
+    "userdata_entry_index": 12,
+    "userdata_first_lba": 3302440,
+    "userdata_last_lba": 124002298,
+    "userdata_gib": 460.433,
+    "note": "Matches saved _device_gpt_entries.bin; supersedes stale 3094592..64007162 / entry 28 in iPadOS board notes.",
+    "other_key_entries": {
+      "super": { "index": 7, "first": 9224, "last": 3154951 },
+      "metadata": { "index": 10, "first": 3154984, "last": 3171367 },
+      "rawdump": { "index": 11, "first": 3171368, "last": 3302439 }
+    }
+  },
+  "direct_ufs_layout_100g": {
+    "note": "Proposed, NOT written to device; carved from tail of userdata LBA 3302440..124002298",
+    "unixnu_boot": { "first": 97787899, "last": 98050042, "gib": 1 },
+    "unixnu_root": { "first": 98050043, "last": 102506490, "gib": 17 },
+    "unixnu_data": { "first": 102506491, "last": 124002298, "gib": 82 }
+  }
+}

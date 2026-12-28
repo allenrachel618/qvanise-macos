@@ -1,0 +1,213 @@
+diff -ruN a/Config.c b/Config.c
+--- a/Config.c	2026-12-27 18:50:12.350218166 +0900
++++ b/Config.c	2026-12-28 15:04:55.779032322 +0900
+@@ -1424,9 +1424,11 @@
+     Config->Theme = UniXNUThemeDefault;
+   } else if (AsciiStriCmp (Theme, "oc-like") == 0) {
+     Config->Theme = UniXNUThemeOcLike;
++  } else if (AsciiStriCmp (Theme, "apple") == 0) {
++    Config->Theme = UniXNUThemeApple;
+   } else {
+     Config->Theme = UniXNUThemeDefault;
+-    ConfigError (Config, "[ui] theme '%a' is not default or oc-like", Theme);
++    ConfigError (Config, "[ui] theme '%a' is not default, oc-like or apple", Theme);
+   }
+ 
+   List = TomlGet (Root, "driver");
+diff -ruN a/Internal.h b/Internal.h
+--- a/Internal.h	2026-12-27 18:50:12.350218166 +0900
++++ b/Internal.h	2026-12-28 15:04:55.779242545 +0900
+@@ -253,7 +253,8 @@
+ //
+ typedef enum {
+   UniXNUThemeDefault,
+-  UniXNUThemeOcLike
++  UniXNUThemeOcLike,
++  UniXNUThemeApple
+ } UNIXNU_THEME;
+ 
+ #define UNIXNU_PORTRAIT_BELOW_DEFAULT  800   ///< width/height in thousandths.
+@@ -618,6 +619,39 @@
+   );
+ 
+ VOID
++UniXNUUiAppleInit (
++  IN  UNIXNU_CONFIG  *Config,
++  OUT UNIXNU_UI      *Ui
++  );
++
++VOID
++UniXNUUiAppleDrawFrame (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config
++  );
++
++VOID
++UniXNUUiAppleDrawEntry (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config,
++  IN UINTN          Index,
++  IN BOOLEAN        Selected
++  );
++
++VOID
++UniXNUUiAppleDrawStatus (
++  IN UNIXNU_UI      *Ui,
++  IN UINTN          Line,
++  IN CONST CHAR16   *Text
++  );
++
++VOID
++UniXNUUiAppleDrawBootSplash (
++  IN UNIXNU_UI           *Ui,
++  IN CONST UNIXNU_ENTRY  *Entry
++  );
++
++VOID
+ UniXNULogoRender (
+   OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Buffer,
+   IN  UINTN                          Size,
+diff -ruN a/Main.c b/Main.c
+--- a/Main.c	2026-12-27 18:50:12.350218166 +0900
++++ b/Main.c	2026-12-28 15:04:55.779319475 +0900
+@@ -154,6 +154,7 @@
+       continue;
+     }
+ 
++    UniXNUUiAppleDrawBootSplash (&Ui, &BootCopy);
+     Status = UniXNUBootEntry (ImageHandle, &Config, &BootCopy);
+     if ((Entry->Type == UniXNUEntryAction) && (Entry->Action == UniXNUActionExit)) {
+       return EFI_SUCCESS;
+diff -ruN a/Menu.c b/Menu.c
+--- a/Menu.c	2026-12-27 18:50:12.350218166 +0900
++++ b/Menu.c	2026-12-28 15:04:55.779490884 +0900
+@@ -69,13 +69,25 @@
+   CHAR16  Line[128];
+ 
+   if (RemainingMs >= 0) {
+-    UnicodeSPrint (
+-      Line,
+-      sizeof (Line),
+-      L"Booting %s in %u s",
+-      Config->Entries[Config->DefaultIndex].Title,
+-      (UINT32)((RemainingMs + 999) / 1000)
+-      );
++    if (Ui->Theme == UniXNUThemeApple) {
++      UnicodeSPrint (
++        Line,
++        sizeof (Line),
++        L"Starting %s in %us",
++        Config->Entries[Config->DefaultIndex].Title,
++        (UINT32)((RemainingMs + 999) / 1000)
++        );
++    } else {
++      UnicodeSPrint (
++        Line,
++        sizeof (Line),
++        L"Booting %s in %u s",
++        Config->Entries[Config->DefaultIndex].Title,
++        (UINT32)((RemainingMs + 999) / 1000)
++        );
++    }
++  } else if (Ui->Theme == UniXNUThemeApple) {
++    Line[0] = L'\0';
+   } else {
+     UnicodeSPrint (Line, sizeof (Line), L"Select an entry");
+   }
+@@ -216,9 +228,13 @@
+         Selected    = Config->DefaultIndex;
+       }
+ 
+-      if ((Key.ScanCode == SCAN_UP) || (Key.UnicodeChar == L'k')) {
++      if ((Key.ScanCode == SCAN_UP) || (Key.UnicodeChar == L'k') ||
++          ((Ui->Theme == UniXNUThemeApple) && ((Key.ScanCode == SCAN_LEFT) || (Key.UnicodeChar == L'h'))))
++      {
+         Selected = (Selected + Count - 1) % Count;
+-      } else if ((Key.ScanCode == SCAN_DOWN) || (Key.UnicodeChar == L'j')) {
++      } else if ((Key.ScanCode == SCAN_DOWN) || (Key.UnicodeChar == L'j') ||
++                 ((Ui->Theme == UniXNUThemeApple) && ((Key.ScanCode == SCAN_RIGHT) || (Key.UnicodeChar == L'l'))))
++      {
+         Selected = (Selected + 1) % Count;
+       } else if (Key.ScanCode == SCAN_HOME) {
+         Selected = 0;
+@@ -229,7 +245,8 @@
+         UniXNULog ("menu: key %c, booting %u", Key.UnicodeChar, (UINT32)Selected);
+         break;
+       } else if ((Key.UnicodeChar == CHAR_CARRIAGE_RETURN) || (Key.UnicodeChar == CHAR_LINEFEED) ||
+-                 (Key.UnicodeChar == L' ') || (Key.ScanCode == SCAN_RIGHT) || (Key.ScanCode == SCAN_SUSPEND))
++                 (Key.UnicodeChar == L' ') || ((Ui->Theme != UniXNUThemeApple) && (Key.ScanCode == SCAN_RIGHT)) ||
++                 (Key.ScanCode == SCAN_SUSPEND))
+       {
+         UniXNULog ("menu: enter, booting %u", (UINT32)Selected);
+         break;
+diff -ruN a/Ui.c b/Ui.c
+--- a/Ui.c	2026-12-27 18:50:12.350218166 +0900
++++ b/Ui.c	2026-12-28 15:04:55.780017146 +0900
+@@ -671,7 +671,9 @@
+       Ui->Width  = Ui->Gop->Mode->Info->HorizontalResolution;
+       Ui->Height = Ui->Gop->Mode->Info->VerticalResolution;
+       Ui->Portrait = UniXNUUiChoosePortrait (Config->Layout, Config->PortraitBelow, Ui->Width, Ui->Height);
+-      if (Ui->Theme == UniXNUThemeOcLike) {
++      if (Ui->Theme == UniXNUThemeApple) {
++        UniXNUUiAppleInit (Config, Ui);
++      } else if (Ui->Theme == UniXNUThemeOcLike) {
+         UniXNUUiOcLikeInit (Config, Ui);
+       } else if (Ui->Portrait) {
+         //
+@@ -699,7 +701,8 @@
+       Ui->Height,
+       (UINT32)Ui->Scale,
+       Ui->Portrait ? "portrait" : "landscape",
+-      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default"
++      (Ui->Theme == UniXNUThemeApple) ? "apple" :
++      ((Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default")
+       );
+   } else if (Ui->Mode == UniXNUUiText) {
+     UniXNULog ("ui: text console %ux%u", (UINT32)Ui->TextColumns, (UINT32)Ui->TextRows);
+@@ -752,6 +755,11 @@
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeApple) {
++    UniXNUUiAppleDrawFrame (Ui, Config);
++    return;
++  }
++
+   if (Ui->Theme == UniXNUThemeOcLike) {
+     UniXNUUiOcLikeDrawFrame (Ui, Config);
+     return;
+@@ -865,6 +873,11 @@
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeApple) {
++    UniXNUUiAppleDrawEntry (Ui, Config, Index, Selected);
++    return;
++  }
++
+   if (Ui->Theme == UniXNUThemeOcLike) {
+     UniXNUUiOcLikeDrawEntry (Ui, Config, Index, Selected);
+     return;
+@@ -926,6 +939,11 @@
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeApple) {
++    UniXNUUiAppleDrawStatus (Ui, Line, Text);
++    return;
++  }
++
+   if (Ui->Theme == UniXNUThemeOcLike) {
+     UniXNUUiOcLikeDrawStatus (Ui, Line, Text);
+     return;
+diff -ruN a/UniXNULib.inf b/UniXNULib.inf
+--- a/UniXNULib.inf	2026-12-27 18:50:12.350932328 +0900
++++ b/UniXNULib.inf	2026-12-28 15:04:55.780080377 +0900
+@@ -28,6 +28,7 @@
+   Toml.c
+   Ui.c
+   UiOcLike.c
++  UiApple.c
+   Volume.c
+ 
+ [Packages]
