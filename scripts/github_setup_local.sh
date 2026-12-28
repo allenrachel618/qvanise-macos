@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# qvanise macOS — local GitHub private-repo + Secrets bootstrap.
-# Run locally in WSL with your own PAT:  GH_TOKEN=<pat> bash scripts/github_setup_local.sh
-# Never prints tokens or private values. Does NOT trigger CI unless --dispatch is passed.
+# qvanise macOS - local GitHub private-repo + Secrets bootstrap.
+# Never prints tokens or private values.
 set -euo pipefail
 
 WORK=/home/rog/projects/macos-qvanise/qvanise-macos
 PRIV=/home/rog/projects/macos-qvanise/private
 OWNER=""
 DISPATCH=0
+DISPATCH_KERNEL=0
 for arg in "$@"; do
   case "$arg" in
     --owner=*) OWNER="${arg#--owner=}" ;;
     --dispatch) DISPATCH=1 ;;
+    --dispatch-kernel) DISPATCH_KERNEL=1 ;;
   esac
 done
 
 if [ -z "${GH_TOKEN:-}" ]; then
-  echo "ERROR: set GH_TOKEN to a PAT with repo + workflow + admin:secrets scope" >&2
+  echo "ERROR: set GH_TOKEN to a fine-grained PAT" >&2
   exit 1
 fi
 if ! command -v gh >/dev/null 2>&1; then
@@ -27,6 +28,12 @@ OWNER="${OWNER:-$(gh api user --jq .login)}"
 REPO_MACOS="qvanise-macos"
 REPO_UNIXNU="UniXNU"
 REPO_UEFI="qvanise-uefi"
+
+echo "=== account check ==="
+if ! gh api user --jq .login >/dev/null 2>&1; then
+  echo "ERROR: GitHub API rejected the token (account may be suspended). Visit https://support.github.com" >&2
+  exit 1
+fi
 
 echo "=== preflight ==="
 for f in "$PRIV/unique-chip-id.txt" "$PRIV/evidence/manifest.json" "$WORK/local.toml"; do
@@ -42,19 +49,12 @@ for repo in "$REPO_MACOS" "$REPO_UNIXNU" "$REPO_UEFI"; do
   fi
 done
 
-echo "=== account check ==="
-if ! gh api user --jq .login >/dev/null 2>&1; then
-  echo "ERROR: GitHub API rejected the token (account may be suspended). Visit https://support.github.com" >&2
-  exit 1
-fi
-
 echo "=== push qvanise-macos work copy ==="
 cd "$WORK"
 if [ ! -d .git ]; then git init -b main; fi
 git config user.name "${GIT_AUTHOR_NAME:-qvanise-research}"
 git config user.email "${GIT_AUTHOR_EMAIL:-qvanise@local}"
 git remote remove origin 2>/dev/null || true
-# Remote URL never embeds the PAT; authorization is passed per-push via header.
 git remote add origin "https://github.com/${OWNER}/${REPO_MACOS}.git"
 git add -A
 if git diff --cached --quiet; then
@@ -62,7 +62,8 @@ if git diff --cached --quiet; then
 else
   git commit -m "qvanise macOS 16 KiB direct-UFS Stage 1 (private research)"
 fi
-AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+AUTH_HEADER="AUTHORIZATION: basic $B64"
 PUSH_OK=0
 for attempt in 1 2 3; do
   if git -c http.version=HTTP/1.1 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
@@ -72,7 +73,7 @@ for attempt in 1 2 3; do
   echo "push attempt $attempt failed; retrying with HTTP/1.1..."
 done
 if [ "$PUSH_OK" -ne 1 ]; then
-  echo "ERROR: git push failed after 3 attempts (check network/TLS or https://support.github.com)" >&2
+  echo "ERROR: git push failed after 3 attempts" >&2
   exit 1
 fi
 cd "$WORK"
@@ -110,9 +111,13 @@ done
 echo "Secrets configured (names only):"
 gh secret list --repo "$OWNER/$REPO_MACOS"
 
-if [ "$DISPATCH" -eq 1 ]; then
-  echo "=== dispatch workflow ==="
+if [ "$DISPATCH_KERNEL" -eq 1 ]; then
+  echo "=== dispatch kernel-only workflow (build_data_image=false) ==="
+  gh workflow run qvanise-macos-stage1.yml --repo "$OWNER/$REPO_MACOS" -f build_data_image=false
+  echo "Workflow dispatched. Watch: https://github.com/$OWNER/$REPO_MACOS/actions"
+elif [ "$DISPATCH" -eq 1 ]; then
+  echo "=== dispatch workflow (build_data_image=true) ==="
   gh workflow run qvanise-macos-stage1.yml --repo "$OWNER/$REPO_MACOS" -f build_data_image=true
 else
-  echo "CI NOT dispatched. Review Settings then run: gh workflow run qvanise-macos-stage1.yml --repo $OWNER/$REPO_MACOS -f build_data_image=true"
+  echo "CI NOT dispatched."
 fi
