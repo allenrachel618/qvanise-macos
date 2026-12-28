@@ -7,10 +7,21 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = Path("/home/rog/projects/macos-qvanise/qvanise-macos")
-PRIV = Path("/home/rog/projects/macos-qvanise/private")
+WSL_WORK = Path("/home/rog/projects/macos-qvanise/qvanise-macos")
+WSL_PRIV = Path("/home/rog/projects/macos-qvanise/private")
+WORK = ROOT if (ROOT / "board.toml").is_file() else WSL_WORK
+PRIV = ROOT / "private" if (ROOT / "private/evidence/manifest.json").is_file() else WSL_PRIV
 PACK = PRIV / "qvanise-evidence-offline.tar.gz"
 CHIP = PRIV / "unique-chip-id.txt"
+# Public 26C62 IPSW volume pins (verified against caihong-base/board.toml [root]).
+ROOT_PINS_26C62 = {
+    "os_volume_uuid": "A1F403C5-3F35-493E-9265-223E2549ECF9",
+    "os_image_sha256": "09751f838c922bc2fcd0f96263691e4e65935b12cc21255aabd0ed82421cc6db",
+    "systemos_volume_uuid": "43687859-CAD9-420B-B162-FBF59D0D016C",
+    "systemos_image_sha256": "f256a51d353572172d90366446f569b75ea23dd31b61453a086154e588c4a97c",
+    "app_volume_uuid": "F6E84ED8-DAA3-4414-81E8-D96CF0DBFFBA",
+    "app_image_sha256": "39d84bfdfb7ed778ee7e9b3340a20b2dbfe4bb4c9c092d47d0f5ffa9931b479e",
+}
 
 
 def main():
@@ -35,8 +46,7 @@ def main():
         "data_route": {"direct_ufs": True, "ram_seed": False, "data_reset": False,
                        "required_artifact": "out/ufs-100g/unixnu-data.apfs[.json] (82 GiB)"},
         "root_pins": {"status": "verified" if tomllib.loads((WORK / "board.toml").read_text())["root"]
-                      == tomllib.loads((Path("/home/rog/projects/macos-qvanise/caihong-base/board.toml")).read_text())["root"]
-                      else "mismatch", "baseline": "26C62 mainline"},
+                      == ROOT_PINS_26C62 else "mismatch", "baseline": "26C62 mainline"},
         "data_image": {"status": "BLOCKED_ON_APFS_KERNEL",
                        "reason": "WSL2 /proc/filesystems has no apfs; mount -t apfs required by make_pad_data_linux.py",
                        "required": "out/ufs-100g/unixnu-data.apfs[.json] (82 GiB, generated on macOS runner or linux-apfs host)"},

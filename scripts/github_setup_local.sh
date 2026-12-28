@@ -81,7 +81,14 @@ git check-ignore -q local.toml && echo "privacy gate: local.toml ignored OK"
 
 echo "=== build private inputs bundle locally ==="
 BUNDLE="$PRIV/private-inputs.tar.gz"
-tar -czf "$BUNDLE" -C "$WORK" local.toml -C "$PRIV/evidence" .
+STAGE="$PRIV/bundle-stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/private/evidence"
+cp "$WORK/local.toml" "$STAGE/local.toml"
+cp "$PRIV/evidence"/*.json "$PRIV/evidence"/*.adt "$PRIV/evidence"/*.toml \
+   "$PRIV/evidence"/*.dsc "$PRIV/evidence"/*.dts "$STAGE/private/evidence/" 2>/dev/null || true
+tar -czf "$BUNDLE" -C "$STAGE" .
+rm -rf "$STAGE"
 chmod 600 "$BUNDLE"
 
 echo "=== set Variables and Secrets (values never printed) ==="

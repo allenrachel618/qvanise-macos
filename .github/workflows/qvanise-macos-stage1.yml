@@ -76,8 +76,17 @@ jobs:
           if [ -z "$BUNDLE" ]; then
             echo "QVANISE_PRIVATE_INPUTS_B64 secret is required" >&2; exit 1
           fi
+          mkdir -p device/private/evidence
           printf '%s' "$BUNDLE" | base64 -d | tar -xz -C device
+          # Normalize both bundle layouts; never overwrite tracked qvanise-hardware.json.
+          for f in device/*.json device/*.adt device/qvanise.dts device/uefi-qvanise.* device/unixnu.toml; do
+            [ -f "$f" ] || continue
+            case "$f" in device/qvanise-hardware.json) continue ;; esac
+            mv "$f" device/private/evidence/
+          done
           test -f device/local.toml
+          test -f device/private/evidence/manifest.json
+          python3 scripts/qvanise_build_preflight.py >/dev/null
 
       - uses: actions/setup-python@v5
         with:
