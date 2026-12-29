@@ -11,12 +11,12 @@
 | 项目 | 状态 |
 | --- | --- |
 | Stage 1 离线自检（`scripts/verify_qvanise_stage1.py`） | 通过 |
-| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 258 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
+| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 267 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
 | 16 KiB 编译期常数审计 | 通过（`[arch] page_size = 16384`；`-DXNU_ARM64_16K_PAGES=1`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`） |
 | 26C62 root policies | 已从 26C62 IPSW 生成并校验 OS / SystemOS / App 三个窗口（`scripts/policies/macos-27.3-26C62/`） |
 | macOS runner 内核构建（`qvanise-macos-stage1.yml`） | **整条 workflow 已全绿**（run `52513564871`，head `46dc802`，kernel-only）：离线门禁、12 个归档、最终链接、`== kernel: prelink`、`scripts/report_prelink_values.py` 与日志上传全部 `success`；prelink 产出 `kernel.macho`（142,802,944 字节，`MH_FILESET`，16 KiB 页，`mapping_complete`，`unresolved closure references: 0`、`stubbed functions: 0`、`closure_members: 91`）。**产物哈希不是逐位可复现的**：两次内核源码完全相同的构建分别得到 `34ae77d7…` 与 `b24f3fda…`，因此不把它钉进 `board.toml` |
 | `board.toml [kernel.prelink]` | 已按 26C62 原始 kernelcache 回填 `kernelcache_sha256 = 7e467fe7…` 与 `early_security_init = com.apple.driver.AppleMobileFileIntegrity=0xfffffe00098497a8`；runner 上的 prelink 已跑通并产出 `kernel.macho`（该 pin 是**输入** kernelcache 的哈希，产物哈希每次构建重新计算） |
-| 82 GiB APFS Data 镜像 | 未生成。CI 输入已就绪（`QVANISE_DATA_VOLUME_UUID = 1634B45D-BE90-4896-8E22-33467D6AEE30`、`QVANISE_SEED_USER`、`QVANISE_SEED_PASSWORD` 均已配置），但生成需要只读挂载 26C62 系统卷（本地 DMG 14.4 GB）并在 macOS 上以 root 运行 `scripts/build_qvanise_data_image.py`；GitHub macOS runner 可用磁盘约 14 GB、release 资产单文件上限 2 GB，故该步骤不在 CI 中执行（workflow 默认 `build_data_image=false`） |
+| 82 GiB APFS Data 镜像 | 未生成。CI 输入已就绪（`QVANISE_DATA_VOLUME_UUID = 1634B45D-BE90-4896-8E22-33467D6AEE30`、`QVANISE_SEED_USER`、`QVANISE_SEED_PASSWORD` 均已配置），但生成需要只读挂载 26C62 系统卷（本地 DMG 14.4 GB）并在 macOS 上以 root 运行 `scripts/build_qvanise_data_image.py`；GitHub macOS runner 可用磁盘约 14 GB、release 资产单文件上限 2 GB，故该步骤不在 CI 中执行（workflow 默认 `build_data_image=false`）。该步骤产出的是**打包 seed**（`DBRDISK1`，文件仅数百 MB、逻辑 82 GiB），并以 `--user-stdin` 传入账户、显式开启 `--skip-setup` / `--auto-login` |
 | 真机启动 | 未执行（未写 GPT、未刷写/擦除分区；设备保持 HyperOS 17） |
 
 ## 目标设备与已核实参数
@@ -49,7 +49,7 @@
 - **26C62 root policies**：`scripts/policies/macos-27.3-26C62/{OS,SystemOS,App}/`（`manifest.header.bin` 544 B、`trusted-key.bin` 395 B、`verification.json`），由真实 26C62 IPSW 生成并经 C provider 校验，与 `[root]` 的 6 项 pin 一致。
 - **ABI 夹具**：`scripts/abi-26C62/*.json` 均锁定原厂 kernelcache SHA-256，供归档构建器做 ABI 校验。
 - **预链接工具**：`scripts/prelink_pad_kernel.py` 与 `tools/xnuprelink/`，在 runner 上完成 prelink 并生成包含真实 hash 的 `kernel.json` / 预链接报告；`scripts/report_prelink_values.py` 复核该记录（重算候选哈希、核对 `board.toml [kernel.prelink]` 的 kernelcache pin、要求 `mapping_complete`）并把摘要写入 `logs/prelink-report.json`。
-- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（258 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
+- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（267 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
 - **CI workflow**：`.github/workflows/qvanise-macos-stage1.yml`（`workflow_dispatch` 手动触发，`runs-on: macos-26`，超时 120 分钟）：恢复私密输入与 donor 源码 → 离线门禁 → 16 KiB 直连 UFS 内核构建 → 可选 Data 镜像 / payload → `scripts/report_prelink_values.py` 复核并输出预链接结果 → 仅上传文本日志与 JSON 元数据。
 
 ## 尚未实现 / 明确限制
