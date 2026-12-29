@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIXNU = Path(os.environ.get("UNIXNU_ROOT", (ROOT / "../../UniXNU").resolve()))
@@ -54,7 +55,15 @@ def main():
         raise SystemExit("UniXNU CLI not found at " + str(UNIXNU / "unixnu"))
     if not (ROOT / "local.toml").is_file():
         raise SystemExit("host-only local.toml with [upstream_bridge] is required for real builds")
-    env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1", UNIXNU_DEVICE=str(ROOT))
+    profile_path = UNIXNU / "profiles/os/macos-27.3-26C5035r/profile.toml"
+    arch, ios_version, target = "arm64e", "27.0", "macosx"
+    if profile_path.is_file():
+        profile = tomllib.loads(profile_path.read_text()).get("os", {})
+        arch = profile.get("arch", arch)
+        ios_version = profile.get("ios_version", ios_version)
+        target = profile.get("target", target)
+    env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1", UNIXNU_DEVICE=str(ROOT),
+               UNIXNU_XNU_ARCH=arch, UNIXNU_IOS_VERSION=ios_version, UNIXNU_XNU_TARGET=target)
     tree = UNIXNU / "out" / "qvanise" / "macos-27.3-26C5035r" / "qvanise_macos" / "tree"
     # The compile records are produced inside the assembled tree by the first
     # kernel pass; run the support builder from the tree copy so root is the tree.

@@ -139,7 +139,9 @@ STAGE2_OPTIONAL_PREFIXES = (
 storage_script = (scripts_dir / "build_pad_source_storage.py").read_text()
 refs = sorted(set(re.findall(r'device / ["\']([^"\']+)["\']', storage_script)))
 for ref in refs:
-    if ref in ("package", "scripts"):
+    # package/scripts are the vroot inputs; the legacy UFS path is the upstream anchor
+    # that build_pad_source_storage.py rewrites to the QvaniseUfs source view.
+    if ref in ("package", "scripts", "drivers/ShengUfs/NativeUfs.cpp"):
         continue
     if (DEVICE / ref).exists() or ref in CI_RESTORED:
         continue
@@ -209,6 +211,33 @@ check("prepare_qvanise_kernelcache.py" in (scripts_dir / "build_qvanise_kernel.p
       "build_qvanise_kernel.py restores the original kernelcache")
 check("str(tree / \"scripts/build_pad_kernel_support.py\")" in (scripts_dir / "build_qvanise_kernel.py").read_text(),
       "support builder runs from the assembled tree")
+
+# The direct-UFS archive builders run as plain python from build_qvanise_kernel.py,
+# so they need the profile object target in their environment; the storage builder
+# must also rewrite the upstream legacy UFS path and drop files qvanise does not ship.
+kernel_entry = (scripts_dir / "build_qvanise_kernel.py").read_text()
+support_builder = (scripts_dir / "build_pad_kernel_support.py").read_text()
+check("UNIXNU_XNU_ARCH=arch" in kernel_entry and "UNIXNU_IOS_VERSION=ios_version" in kernel_entry,
+      "build_qvanise_kernel.py exports the profile arch and iOS deployment")
+check("setdefault(\"UNIXNU_XNU_ARCH\", \"arm64e\")" in support_builder
+      and "setdefault(\"UNIXNU_IOS_VERSION\", \"27.0\")" in support_builder,
+      "build_pad_kernel_support.py defaults the arm64e iOS 27 audit target")
+storage_builder = (scripts_dir / "build_pad_source_storage.py").read_text()
+check("ufs_old = \"device / 'drivers/ShengUfs/NativeUfs.cpp'\"" in storage_builder
+      and "ufs_source / 'NativeUfs.cpp'" in storage_builder,
+      "storage builder rewrites the UFS driver path into the qvanise view")
+check('entry, "               device_source(\'SourceRootBinding.cpp\'),")' in storage_builder,
+      "storage builder drops the isolated-root and reset sources from the composition")
+for name in ("SourceStorage.cpp", "SourceRootPolicies.cpp", "SourceRootBinding.cpp"):
+    check((DEVICE / "package" / name).is_file(), f"package/{name} present for the storage composition")
+upstream_storage = UNIXNU / "scripts/build-sheng-source-storage.py"
+if upstream_storage.is_file():
+    upstream_text = upstream_storage.read_text()
+    check("device_source('SourceIsolatedRoot.cpp')" in upstream_text
+          and "device_source('BootReset.c')" in upstream_text
+          and "boot_log_defaults = out / 'BootLogDefaults.c'" in upstream_text
+          and "device / 'drivers/ShengUfs/NativeUfs.cpp'" in upstream_text,
+          "upstream storage composition matches the qvanise patch anchors")
 
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:

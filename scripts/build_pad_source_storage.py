@@ -644,6 +644,12 @@ if direct_ufs:
     if source.count(rb_old) != 1:
         raise SystemExit("Review the changed RamBlock entry in build-qvanise-source-storage.py")
     source = source.replace(rb_old, f"Path({str(ramblock_view / 'NativeRamBlock.cpp')!r})")
+    # The source view links the adapted UFS driver as QvaniseUfs; the upstream
+    # recipe names the legacy driver directory as a direct device/ path.
+    ufs_old = "device / 'drivers/ShengUfs/NativeUfs.cpp'"
+    if source.count(ufs_old) != 1:
+        raise SystemExit("Review the changed UFS driver entry in build-sheng-source-storage.py")
+    source = source.replace(ufs_old, f"Path({str(ufs_source / 'NativeUfs.cpp')!r})")
 remove = '''    boot_log_defaults = out / 'BootLogDefaults.c'
     boot_log_defaults.write_text(weak_defaults(device_source('BootLog.c')))
 '''
@@ -651,10 +657,11 @@ entry = '''               device_source('SourceRootBinding.cpp'), device_source(
                device_source('BootLog.c'), boot_log_defaults, device_source('BootReset.c'),'''
 if source.count(remove) != 1 or source.count(entry) != 1:
     raise SystemExit("Review the changed upstream storage composition")
+# The qvanise direct-UFS package carries the source storage, root policy and root
+# binding adapters. The generic USB isolated-root bridge and the board reset
+# diagnostics are not part of this composition, so they leave the source list.
 source = source.replace(remove, "").replace(
-    entry,
-    "               device_source('SourceRootBinding.cpp'), device_source('SourceIsolatedRoot.cpp'),\n"
-    "               device_source('BootReset.c'),")
+    entry, "               device_source('SourceRootBinding.cpp'),")
 start = source.index("    if int(os.environ['UNIXNU_IOS_VERSION'].split('.')[0]) >= 27:\n")
 end = source.index("    latency = ", start)
 # These are qvanise's optional log/process/radio/reset composition. Their

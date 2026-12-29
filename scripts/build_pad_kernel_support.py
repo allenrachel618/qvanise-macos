@@ -62,6 +62,9 @@ def main():
         raise SystemExit("missing qvanise kernel support source: " + str(source))
     if not record_path.is_file():
         raise SystemExit("missing kernel compilation record (run ./unixnu build kernel first): " + str(record_path))
+    # The compile record is arm64e iOS 27; a direct invocation has no unixnu env.
+    os.environ.setdefault("UNIXNU_XNU_ARCH", "arm64e")
+    os.environ.setdefault("UNIXNU_IOS_VERSION", "27.0")
     from kernel_target import check_object
     out.mkdir(parents=True, exist_ok=True)
     record = json.loads(record_path.read_text().strip().rstrip(","))
