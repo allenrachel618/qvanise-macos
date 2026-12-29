@@ -714,6 +714,12 @@ if direct_ufs:
             source = source.replace(archive, "    objects.extend(Path(p) for p in " + repr(radio_objects) + ")\n" + archive)
         source = source.replace("    latency = ", "    sources.extend(Path(p) for p in " +
                                 repr([str(p) for p in touch_sources]) + ")\n    latency = ", 1)
+upstream_archive = "    archive = out / 'libShengSourceStorage.a'"
+qvanise_archive = "    archive = out / 'libQvaniseSourceStorage.a'"
+if source.count(upstream_archive) == 1:
+    source = source.replace(upstream_archive, qvanise_archive)
+elif source.count(qvanise_archive) != 1:
+    raise SystemExit("Review the upstream storage archive composition")
 module = types.ModuleType("pad_source_storage_builder")
 module.__file__ = str(path)
 exec(compile(source, str(path), "exec"), module.__dict__)

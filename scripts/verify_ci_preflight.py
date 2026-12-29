@@ -56,6 +56,16 @@ for path in sorted(scripts_dir.glob("*.py")):
     except SyntaxError as e:
         check(False, f"syntax {path.name}", str(e))
 
+# Every force-loaded archive in defconfig must be produced by a board archive script.
+defconfig = (DEVICE / "configs/qvanise_macos_defconfig").read_text()
+m = re.search(r'CONFIG_XNU_EXTRA_LD_ARCHIVES="([^"]+)"', defconfig)
+extra_archives = re.findall(r'/([A-Za-z0-9_.-]+\.a)', m.group(1)) if m else []
+archive_sources_text = "\n".join(
+    (scripts_dir / entry.split()[0].lstrip("component:")).read_text()
+    for entry in archives if entry.startswith("build") and (scripts_dir / entry.split()[0]).is_file())
+for archive in extra_archives:
+    check(archive in archive_sources_text, f"force-loaded archive {archive} has a producer")
+
 # CI restores these into device/ from the private UniXNU mirror / secret bundle.
 CI_RESTORED = {
     "local.toml",
