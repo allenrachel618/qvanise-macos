@@ -592,13 +592,15 @@ path = tree / "scripts/build-sheng-source-storage.py"
 source = path.read_text()
 if direct_ufs:
     old = "    flags = ['-DNATIVE_UFS_SOURCE_API=1',"
+    wifi_stack = os.environ.get("UNIXNU_PAD_WIFI_STACK") == "1"
     wifi_inputs = tree / "build/qvanise-wifi-inputs"
-    subprocess.run([sys.executable, device / "scripts/prepare_pad_wifi_inputs.py", "--output", wifi_inputs], check=True)
+    if wifi_stack:
+        # Stage-2 WCN7850 donor inputs; not present in Stage 1 kernel builds.
+        subprocess.run([sys.executable, device / "scripts/prepare_pad_wifi_inputs.py", "--output", wifi_inputs], check=True)
 
     if source.count(old) != 1:
         raise SystemExit("Review the changed source storage compiler flags")
-    flags = ["-DXNU_PAD_DIRECT_UFS=1", "-I", str(geni_spi), "-I", str(device / "package"), "-I", str(device / "sources/ShengNovatekTouch"), "-I", str(wifi_inputs)]
-    wifi_stack = os.environ.get("UNIXNU_PAD_WIFI_STACK") == "1"
+    flags = ["-DXNU_PAD_DIRECT_UFS=1", "-I", str(geni_spi), "-I", str(device / "package"), "-I", str(device / "sources/ShengNovatekTouch")]
     if wifi_stack:
         sys.path.insert(0, str(device / "scripts"))
         from compose_pad_wifi import compose
