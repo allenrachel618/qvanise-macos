@@ -470,6 +470,14 @@ check("SoftwareAesProbe.cpp" in workflow_text and "dosfstools" in workflow_text
       and "python3 scripts/build_pad_storage_payload.py --direct-ufs" in workflow_text
       and "stage2-inputs/device.json" in workflow_text and "unixnu-boot.fat" in workflow_text,
       "workflow wires the opt-in Stage-2 kernel, runtime and payload steps")
+# NativeHidInput.cpp is staged into tree/build/qvanise-touch-hid, outside package/.
+touch_hid_build = (scripts_dir / "pad_touch_hid_build.py").read_text()
+check((DEVICE / "package/Nt01SensorValue.h").is_file()
+      and (DEVICE / "package/Nt01AlsDescriptor.h").is_file(),
+      "package ships self-contained Nt01SensorValue.h and Nt01AlsDescriptor.h")
+check(("Nt01SensorValue.h") in touch_hid_build and "../../package/Nt01SensorValue.h" in touch_hid_build,
+      "touch HID builder rewrites ../../package/Nt01SensorValue.h to the -I package path")
+
 check("HIDDriverKit/IOHIDDevice.h" in workflow_text
       and "xcrun --sdk macosx --show-sdk-path" in workflow_text
       and "MacOSX27.2.sdk" in workflow_text,

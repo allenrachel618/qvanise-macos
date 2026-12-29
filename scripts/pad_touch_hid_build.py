@@ -27,6 +27,9 @@ def build_touch_hid(device, tree, reference, namespace, root_image, pointers):
         "        if(!self->hasEventDriverCached())return;\n        uint32_t before=native_touch_seq;":
             "        uint32_t before=native_touch_seq;",
         "Offline touch digitizer": "QVANISE NT36532",
+        # Staged under tree/build/qvanise-touch-hid, so ../../package does not exist;
+        # both headers ship in device/package and are found via -I device/package.
+        '#include "../../package/Nt01SensorValue.h"': '#include "Nt01SensorValue.h"',
         'setProperty("OfflineInputProbe",true);':'',
     }
     for before, after in changes.items():
