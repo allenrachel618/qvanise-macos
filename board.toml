@@ -49,7 +49,7 @@ archives = [
   "build_pad_watchdog.py",
   "build_pad_display.py",
 ]
-embedded_components = { ArmDTPlatform = "build_pad_armdtplatform.py", VirtioMmioBlock = "build_pad_source_storage.py", ShengUfs = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
+embedded_components = { ArmDTPlatform = "build_pad_armdtplatform.py", VirtioMmioBlock = "build_pad_source_storage.py", ShengUfs = "build_pad_source_storage.py", RamBlock = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
 
 [kernel.prelink]
 # TODO(runner): recompute on the macOS runner after the 16 KiB qvanise kernel links;

@@ -56,6 +56,54 @@ for path in sorted(scripts_dir.glob("*.py")):
     except SyntaxError as e:
         check(False, f"syntax {path.name}", str(e))
 
+# Mirror UniXNU/scripts/unixnu/kernel.py:archive_plan() to catch missing
+# component: / embedded_components coverage before dispatch.
+specs_all = {c["id"]: c for c in comp_entries if isinstance(c, dict) and "id" in c}
+selected = set(included)
+queue = list(included)
+while queue:
+    dep_list = specs_all.get(queue.pop(), {}).get("dependencies", [])
+    for dep in dep_list:
+        if dep not in selected:
+            selected.add(dep)
+            queue.append(dep)
+specs = {cid: specs_all[cid] for cid in selected if cid in specs_all}
+required = {name for name, spec in specs.items()
+            if spec.get("build") and spec.get("build_stage", "kernel") == "kernel"}
+providers = board["kernel"].get("embedded_components", {})
+entries = board["kernel"]["archives"]
+for identifier, command in providers.items():
+    check(identifier in specs, f"embedded_components {identifier} selected")
+    check(entries.count(command) == 1, f"embedded_components {identifier} archive command unique")
+    check("component:" + identifier not in entries, f"embedded_components {identifier} has no standalone recipe")
+visited = set()
+
+
+def add_component(identifier):
+    if identifier in visited:
+        return
+    spec = specs.get(identifier)
+    if spec is None:
+        check(False, f"archive_plan component {identifier} selected")
+        return
+    check(identifier not in providers, f"archive_plan {identifier} embedded order")
+    for dep in spec.get("dependencies", []):
+        add_component(dep)
+    visited.add(identifier)
+
+
+for entry in entries:
+    if entry.startswith("component:"):
+        add_component(entry.split(":", 1)[1])
+    else:
+        for identifier, command in providers.items():
+            if command == entry:
+                for dep in specs.get(identifier, {}).get("dependencies", []):
+                    add_component(dep)
+                visited.add(identifier)
+check(not (required - visited), "archive_plan covers required components",
+      ", ".join(sorted(required - visited)))
+
 # Every force-loaded archive in defconfig must be produced by a board archive script.
 defconfig = (DEVICE / "configs/qvanise_macos_defconfig").read_text()
 m = re.search(r'CONFIG_XNU_EXTRA_LD_ARCHIVES="([^"]+)"', defconfig)
