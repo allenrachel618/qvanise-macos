@@ -14,9 +14,9 @@
 | 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 258 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
 | 16 KiB 编译期常数审计 | 通过（`[arch] page_size = 16384`；`-DXNU_ARM64_16K_PAGES=1`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`） |
 | 26C62 root policies | 已从 26C62 IPSW 生成并校验 OS / SystemOS / App 三个窗口（`scripts/policies/macos-27.3-26C62/`） |
-| macOS runner 内核构建（`qvanise-macos-stage1.yml`） | **编译、链接与 prelink 均已在 runner 上通过**（run `52510627016`，head `8737ee5`）：12 个归档、最终链接与 `== kernel: prelink` 全部成功，产出 `kernel.macho`（142,802,944 字节，SHA-256 `34ae77d7…`），prelink 报告为 `unresolved closure references: 0; stubbed functions: 0`。同一 run 的最后一步「Report prelink values」因脚本写法失败，已改为 `scripts/report_prelink_values.py` |
+| macOS runner 内核构建（`qvanise-macos-stage1.yml`） | **整条 workflow 已全绿**（run `52513564871`，head `46dc802`，kernel-only）：离线门禁、12 个归档、最终链接、`== kernel: prelink`、`scripts/report_prelink_values.py` 与日志上传全部 `success`；prelink 产出 `kernel.macho`（142,802,944 字节，`MH_FILESET`，16 KiB 页，`mapping_complete`，`unresolved closure references: 0`、`stubbed functions: 0`、`closure_members: 91`）。**产物哈希不是逐位可复现的**：两次内核源码完全相同的构建分别得到 `34ae77d7…` 与 `b24f3fda…`，因此不把它钉进 `board.toml` |
 | `board.toml [kernel.prelink]` | 已按 26C62 原始 kernelcache 回填 `kernelcache_sha256 = 7e467fe7…` 与 `early_security_init = com.apple.driver.AppleMobileFileIntegrity=0xfffffe00098497a8`；runner 上的 prelink 已跑通并产出 `kernel.macho`（该 pin 是**输入** kernelcache 的哈希，产物哈希每次构建重新计算） |
-| 82 GiB APFS Data 镜像 | 未生成（需配置 `QVANISE_DATA_VOLUME_UUID` / `QVANISE_SEED_USER` / `QVANISE_SEED_PASSWORD` 并挂载 26C62 SystemOS 卷后执行 `build_qvanise_data_image.py`） |
+| 82 GiB APFS Data 镜像 | 未生成。CI 输入已就绪（`QVANISE_DATA_VOLUME_UUID = 1634B45D-BE90-4896-8E22-33467D6AEE30`、`QVANISE_SEED_USER`、`QVANISE_SEED_PASSWORD` 均已配置），但生成需要只读挂载 26C62 系统卷（本地 DMG 14.4 GB）并在 macOS 上以 root 运行 `scripts/build_qvanise_data_image.py`；GitHub macOS runner 可用磁盘约 14 GB、release 资产单文件上限 2 GB，故该步骤不在 CI 中执行（workflow 默认 `build_data_image=false`） |
 | 真机启动 | 未执行（未写 GPT、未刷写/擦除分区；设备保持 HyperOS 17） |
 
 ## 目标设备与已核实参数
@@ -54,7 +54,7 @@
 
 ## 尚未实现 / 明确限制
 
-- **真机启动未验证**：尚无 qvanise 上的 macOS 启动记录；runner 已产出 prelink 候选 `kernel.macho`，但 prelink 报告自身标注 `runtime qualification: pending`（未在真机启动验证）；`82 GiB` APFS Data 镜像尚未生成；设备 GPT 未改动、未刷写或擦除任何分区。
+- **真机启动未验证**：尚无 qvanise 上的 macOS 启动记录；runner 已产出 prelink 候选 `kernel.macho`，但 prelink 报告自身标注 `runtime qualification: pending`、`loadable: false`（未在真机启动验证，构建日志亦提示 `Source kernel POST integrity field populated; runtime selftests are still required`）；`82 GiB` APFS Data 镜像尚未生成；设备 GPT 未改动、未刷写或擦除任何分区。
 - **Stage 1 为让内核链接通过，owner-root 审计/信任门是关闭的**：`CONFIG_XNU_OWNER_ROOT_AUDIT` / `CONFIG_XNU_OWNER_ROOT_TRUST` 未启用，`native_owner_root_accepted` / `native_owner_root_mount_device` 由 `QVANISE_STAGE1_WEAK` 弱回退占位（返回“未认证” / `ENODEV`）。后果：**真机启动到挂载 root 时会被 `bsd_init.c` 的 rootvp 认证检查挡住**（`rootvp not authenticated after mounting`），不能把“CI 链接通过”当作“可直接启动”。后续要打开时须同时启用 `CONFIG_XNU_OWNER_ROOT_AUDIT=y` + `CONFIG_XNU_OWNER_ROOT_TRUST=y` + `CONFIG_XNU_SOURCE_STORAGE=y`，并补齐显示归档等私有输入，不能只加前两项。
 - **Stage 2 外设未适配**：DPU / 面板（该机为 10.9 英寸 2880×1800 144 Hz，与参考基准的 3000×2120 面板不同）、Adreno 750 GPU / Metal 栈、音频（4 扬声器 + 3 麦克风）、触控 / 手写笔 / 键盘、WCN7850 Wi-Fi / 蓝牙、相机、USB、充电与温控均**未在 qvanise 上实现或验证**。仓库中保留的 `package/`、`patches/`、`tools/` 等外设代码来自参考基准，在 Stage 1 defconfig 下未启用（`CONFIG_XNU_NATIVE_LEGACY_DISPLAY` / `NATIVE_MOBILE_DISPLAY` / `QVANISE_PMGR` / `NATIVE_ADRENO` / `NATIVE_UFS` 均为 `n`），相关符号仅由弱回退占位，仅供后续 Stage 2 参考。
 - **边缘补丁暂缺一项**：`patches/xnu/edge-series` 中的 `qvanise-volfs-union-fallback.patch` 因新基线 `bsd/vfs/vfs_lookup.c` 上下文变化暂时注释掉，尚未重新适配。
