@@ -88,6 +88,20 @@ jobs:
           test -f device/private/evidence/manifest.json
           python3 device/scripts/qvanise_build_preflight.py >/dev/null
 
+      # Private donor headers/scripts live in the private UniXNU mirror (not in
+      # Actions Secrets due to the 48 KB secret limit) and are read-only copies.
+      - name: Restore private donor sources
+        shell: bash
+        run: |
+          mkdir -p device/sources/UniXNU-qvanise/package device/sources/UniXNU-qvanise/scripts
+          cp UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.c \
+             UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.h \
+             UniXNU/donor/UniXNU-qvanise/package/GpuPowerBoard.h \
+             device/sources/UniXNU-qvanise/package/
+          cp UniXNU/donor/UniXNU-qvanise/scripts/build-gop-legacy-display-27.py \
+             device/sources/UniXNU-qvanise/scripts/
+          test -f device/sources/UniXNU-qvanise/package/QcomRpmh.c
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
