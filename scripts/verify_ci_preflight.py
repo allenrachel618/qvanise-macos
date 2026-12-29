@@ -244,6 +244,9 @@ check("-Wno-deprecated-volatile" in storage_builder
 check("Review the upstream storage compile failure path" in storage_builder
       and "compile failed: " in storage_builder,
       "storage builder surfaces compile errors from the upstream recipe")
+check("Review the upstream storage output directory" in storage_builder
+      and "qvanise-source-storage" in storage_builder,
+      "storage builder writes the archive under the qvanise kernel link directory")
 direct_data = (DEVICE / "package/DirectUfsData.inc").read_text()
 check(direct_data.count("if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured") == 1
       and (DEVICE / "package/PadDpuWbMap.inc").is_file(),

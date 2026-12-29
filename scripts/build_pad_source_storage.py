@@ -764,6 +764,12 @@ if source.count(upstream_archive) == 1:
     source = source.replace(upstream_archive, qvanise_archive)
 elif source.count(qvanise_archive) != 1:
     raise SystemExit("Review the upstream storage archive composition")
+upstream_out = "    out = tree / " + "'" + "build/s" + "heng" + "-source-storage" + "'" + chr(10)
+qvanise_out = "    out = tree / " + "'" + "build/qvanise-source-storage" + "'" + chr(10)
+if source.count(upstream_out) == 1:
+    source = source.replace(upstream_out, qvanise_out)
+elif source.count(qvanise_out) != 1:
+    raise SystemExit("Review the upstream storage output directory")
 module = types.ModuleType("pad_source_storage_builder")
 module.__file__ = str(path)
 exec(compile(source, str(path), "exec"), module.__dict__)
