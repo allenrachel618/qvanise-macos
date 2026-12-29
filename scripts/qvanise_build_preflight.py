@@ -21,6 +21,7 @@ def derive_hardware():
     handoff = ram["initial_handoff_bank"]
     obj = {
         "device": src["device"],
+        "cpus": src["cpus"],
         "derived_from": "qvanise-hardware.json (live HyperOS 17 read-only /proc/iomem)",
         "memory_banks": [
             {"base": low["base"], "size": low["size"]},

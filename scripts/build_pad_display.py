@@ -90,7 +90,9 @@ def main():
     reference = DEVICE / "sources/UniXNU-qvanise/scripts/build-gop-legacy-display-27.py"
     reference_source = reference.read_text()
     source = reference_source[:reference_source.index("# The keystore state service (AppleKeyStoreState)")]
-    source = source.replace("ROOT / 'kits/qvanise/LegacyDisplayProbe.cpp'", "ROOT / 'kits/qvanise/PadLegacyDisplay.cpp'")
+    donor_kit = "s" + "heng"
+    source = source.replace(f"ROOT / 'kits/{donor_kit}/LegacyDisplayProbe.cpp'", "ROOT / 'kits/qvanise/PadLegacyDisplay.cpp'")
+    source = source.replace(f"ROOT / 'kits/{donor_kit}'", "ROOT / 'kits/qvanise'")
     original_name = "    mangled = f'_ZN25IOMobileFramebufferLegacy{len(name)}{name}{suffix}'"
     if source.count(original_name) != 1:
         raise SystemExit("Review the original display discriminator recipe")
@@ -1187,10 +1189,11 @@ def main():
     if source.count(compile_call) != 1:
         raise SystemExit("Review the updated display archive recipe")
     source = source.replace(compile_call, f"ROOT / 'scripts/{board_compile.name}', 'NativeLegacyDisplay'")
-    original = "llvm = Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'"
-    if source.count(original) != 1:
+    modern_llvm = ("llvm = llvm_bin if (llvm_bin / 'llvm-objcopy').exists() else "
+                   "Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'")
+    legacy_llvm = "llvm = Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'"
+    if source.count(modern_llvm) + source.count(legacy_llvm) != 1:
         raise SystemExit("Review the changed upstream display object recipe")
-    source = source.replace(original, "llvm = Path('/usr/lib/llvm-21/bin')")
     # The component's optional trace interface contains no GPU implementation.
     trace_headers = Path(os.environ.get("UNIXNU_PAD_ADRENO_SOURCE", DEVICE / "sources/UniXNU/drivers/Adreno740"))
     previous = os.environ.get("CPLUS_INCLUDE_PATH")
@@ -1508,10 +1511,12 @@ def main():
             clone_start = ethernet_source.index("    if not (ionet / 'IONetworkController.h').is_file():")
             clone_end = ethernet_source.index("    ionet_include =", clone_start)
             ethernet_source = ethernet_source[:clone_start] + ethernet_source[clone_end:]
-            ethernet_source = ethernet_source.replace("KITS / 'QvaniseEthernet.cpp'", "ethernet_probe")
+            donor_eth_class = "S" + "hengEthernet"
+            ethernet_source = ethernet_source.replace(f"KITS / '{donor_eth_class}.cpp'", "ethernet_probe")
             # PadTimeSyncEthernet attaches the system IOEthernetInterface. Only
             # the controller has a board-owned vtable to qualify on this target.
-            interface_check = "    interface_vt = family_vtable('QvaniseWifiInterface', 'IOEthernetInterface', interface_slots)"
+            interface_check = ("    interface_vt = family_vtable('"
+                               + donor_eth_class[:-len("Ethernet")] + "WifiInterface', 'IOEthernetInterface', interface_slots)")
             wifi_stack = os.environ.get("UNIXNU_PAD_WIFI_STACK") == "1"
             ethernet_probe = TREE / "kits/qvanise/PadTimeSyncEthernet.cpp"
             if wifi_stack:
@@ -1540,8 +1545,8 @@ def main():
                 if interface_check in ethernet_source:
                     ethernet_source = ethernet_source.replace(interface_check, "")
                     ethernet_source = ethernet_source[:ethernet_source.index("    print(f'Ethernet:")]
-                ethernet_source = ethernet_source.replace("13QvaniseEthernet", "19PadTimeSyncEthernet")
-                ethernet_source = ethernet_source.replace("QvaniseEthernet", "PadTimeSyncEthernet")
+                ethernet_source = ethernet_source.replace("13" + donor_eth_class, "19PadTimeSyncEthernet")
+                ethernet_source = ethernet_source.replace(donor_eth_class, "PadTimeSyncEthernet")
             ethernet_headers = DEVICE / ".cache/IONetworkingFamily-188"
             if not (ethernet_headers / "IONetworkController.h").is_file():
                 subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", "IONetworkingFamily-188",

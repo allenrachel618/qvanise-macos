@@ -122,6 +122,11 @@ CI_RESTORED = {
     "sources/UniXNU-qvanise/package/QcomRpmh.h",
     "sources/UniXNU-qvanise/package/GpuPowerBoard.h",
     "sources/UniXNU-qvanise/scripts/build-gop-legacy-display-27.py",
+    "sources/QvaniseHidInput/NativeHidInput.cpp",
+    "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomDwc3.cpp",
+    "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomEusb2Phy.h",
+    "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomQmpUsb3.h",
+    "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h",
 }
 # Referenced only behind off-by-default Stage-2 env gates (touch / wifi / iris).
 STAGE2_OPTIONAL_PREFIXES = (
@@ -409,6 +414,55 @@ check('"--auto-login", action="store_true"' in data_wrapper,
       "data wrapper exposes --auto-login")
 check("--skip-setup --auto-login" in workflow_text,
       "workflow asks the Data seed for skip-setup and auto-login")
+
+
+# Stage-2 direct-UFS storage kernel/payload adaptations (offline-verified before dispatch).
+stage2_kernel = (scripts_dir / "build_pad_storage_kernel.py").read_text()
+stage2_payload = (scripts_dir / "build_pad_storage_payload.py").read_text()
+stage2_args = (scripts_dir / "qvanise_kernel_args.py").read_text()
+display_build = (scripts_dir / "build_pad_display.py").read_text()
+display_ref = (scripts_dir / "prepare_pad_display_reference.py").read_text()
+identity = (scripts_dir / "pad_adt_identity.py").read_text()
+clock_cal = (scripts_dir / "calibrate_pad_clock.py").read_text()
+preflight_builder = (scripts_dir / "qvanise_build_preflight.py").read_text()
+hardware = load_toml(DEVICE / "qvanise-hardware.json") if False else __import__("json").loads((DEVICE / "qvanise-hardware.json").read_text())
+check(len(hardware.get("cpus", [])) == 8, "qvanise-hardware.json lists the 8 live CPU cores")
+check('"cpus": src["cpus"]' in preflight_builder, "hardware evidence carries the CPU list")
+check(board.get("device_tree", {}).get("source") == "device:private/evidence/qvanise.dts",
+      "board.toml uses the private qvanise device tree")
+check(board.get("payload", {}).get("runtime", {}).get("boot_shims") is False,
+      "direct-UFS runtime disables the iPhone boot shims")
+check("STAGE2_OMIT_PREFIXES" in stage2_args and "len(line) > 1000" in stage2_args,
+      "Stage-2 storage args are bounded below the 1000-byte command line limit")
+check('if "component:ArmCpu" in archives:' in stage2_kernel
+      and 'libQvaniseSourceStorage.a" not in extra_archives' in stage2_kernel
+      and 'display_path(linked["output"])' in stage2_kernel,
+      "storage kernel builder tolerates the qvanise board and multi-repo output paths")
+check("from qvanise_kernel_args import stage2_storage_args" in stage2_payload
+      and "range(1004, 1004 + opts.cpu_limit)" in stage2_payload
+      and "if root_image.is_file():" in stage2_payload,
+      "Stage-2 payload filters args, checks SPI base 1004 and tolerates a missing local root image")
+check('if re.fullmatch(r"[0-9A-Z]{8,16}", raw):' in identity,
+      "ADT identity accepts the 16-character QVANISE serial")
+check("before == after and counter > 0" in clock_cal,
+      "clock calibration tolerates host/device clock skew")
+check("vma2macosap" in display_ref and "abi-{build}" in display_ref
+      and "legacy-display-{build}" in display_ref and "compression_tool" in display_ref
+      and 'ROOT / "out/build/ipsw" / build / "oracle-vma2"' in display_ref,
+      "display oracle reference is build-parametric and host-portable")
+check("donor_kit =" in display_build and "donor_eth_class =" in display_build
+      and "modern_llvm" in display_build,
+      "display builder matches the private donor script")
+check("SoftwareAesProbe.cpp" in workflow_text and "dosfstools" in workflow_text
+      and "build_stage2:" in workflow_text
+      and "python3 scripts/build_pad_storage_kernel.py --direct-ufs" in workflow_text
+      and "python3 scripts/build_pad_storage_payload.py --direct-ufs" in workflow_text
+      and "stage2-inputs/device.json" in workflow_text and "unixnu-boot.fat" in workflow_text,
+      "workflow wires the opt-in Stage-2 kernel, runtime and payload steps")
+check("HIDDriverKit/IOHIDDevice.h" in workflow_text
+      and "xcrun --sdk macosx --show-sdk-path" in workflow_text
+      and "MacOSX27.2.sdk" in workflow_text,
+      "workflow prepares the macOS SDK HID interface cache by symlink")
 
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:

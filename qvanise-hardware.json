@@ -2,6 +2,17 @@
   "device": "nubia Pad Pro NT01 (qvanise / PQ83P02)",
   "captured_at": "2026-12-28 22:40 GMT+8",
   "capture_mode": "read-only ADB over HyperOS 17 (release=17, boot_completed=1, slot=_a, KernelSU uid=0 for /proc/iomem, GPT LBA1..33, UFS sysfs)",
+  "cpus_captured_at": "2026-12-29 HyperOS 4.0.12.0 / Android 17 /proc/cpuinfo",
+  "cpus": [
+    { "id": 0, "implementer": "0x41", "variant": "0x0", "part": "0xd80", "revision": 1 },
+    { "id": 1, "implementer": "0x41", "variant": "0x0", "part": "0xd80", "revision": 1 },
+    { "id": 2, "implementer": "0x41", "variant": "0x0", "part": "0xd81", "revision": 1 },
+    { "id": 3, "implementer": "0x41", "variant": "0x0", "part": "0xd81", "revision": 1 },
+    { "id": 4, "implementer": "0x41", "variant": "0x0", "part": "0xd81", "revision": 1 },
+    { "id": 5, "implementer": "0x41", "variant": "0x0", "part": "0xd81", "revision": 1 },
+    { "id": 6, "implementer": "0x41", "variant": "0x0", "part": "0xd81", "revision": 1 },
+    { "id": 7, "implementer": "0x41", "variant": "0x0", "part": "0xd82", "revision": 1 }
+  ],
   "ram": {
     "marketing_gib": 16,
     "memtotal_kb": 15707852,

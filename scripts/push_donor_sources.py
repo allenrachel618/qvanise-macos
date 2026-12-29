@@ -18,6 +18,16 @@ FILES = {
     'donor/UniXNU-qvanise/package/GpuPowerBoard.h': DONOR / 'package/GpuPowerBoard.h',
     'donor/UniXNU-qvanise/scripts/build-gop-legacy-display-27.py':
         DONOR / 'scripts/build-gop-legacy-display-27.py',
+    'donor/UniXNU-qvanise/drivers/QcomDwc3/QcomDwc3.cpp':
+        DONOR / 'drivers/QcomDwc3/QcomDwc3.cpp',
+    'donor/UniXNU-qvanise/drivers/QcomDwc3/QcomEusb2Phy.h':
+        DONOR / 'drivers/QcomDwc3/QcomEusb2Phy.h',
+    'donor/UniXNU-qvanise/drivers/QcomDwc3/QcomQmpUsb3.h':
+        DONOR / 'drivers/QcomDwc3/QcomQmpUsb3.h',
+    'donor/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h':
+        DONOR / 'drivers/QcomDwc3/QcomUcsi.h',
+    'donor/UniXNU-qvanise/drivers/QvaniseHidInput/NativeHidInput.cpp':
+        DONOR / 'drivers/ShengHidInput/NativeHidInput.cpp',
 }
 
 

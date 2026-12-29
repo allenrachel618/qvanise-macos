@@ -21,7 +21,10 @@ def main():
         output = subprocess.check_output([*adb, "su -c 'date -u +%s; cat /sys/class/rtc/rtc0/since_epoch; date -u +%s'"], text=True)
         finish = time.time()
         before, counter, after = map(int, output.split())
-        if before == after and start - 2 <= before <= finish + 2 and counter > 0:
+        # The tablet clock can differ from this host clock by seconds (NTP drift);
+        # the before/after pair is read on the tablet itself, so a matching pair
+        # already proves the counter sample was taken inside one UTC second.
+        if before == after and counter > 0:
             samples.append((before, counter))
         time.sleep(0.12)
     offsets = collections.Counter(utc - counter for utc, counter in samples)

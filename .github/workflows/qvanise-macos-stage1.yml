@@ -23,6 +23,10 @@ on:
         description: "Build payload after kernel"
         type: boolean
         default: false
+      build_stage2:
+        description: "Build Stage-2 direct-UFS storage kernel, runtime and payload"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -93,21 +97,32 @@ jobs:
       - name: Restore private donor sources
         shell: bash
         run: |
-          mkdir -p device/sources/UniXNU-qvanise/package device/sources/UniXNU-qvanise/scripts
+          mkdir -p device/sources/UniXNU-qvanise/package device/sources/UniXNU-qvanise/scripts \
+            device/sources/UniXNU-qvanise/drivers/QcomDwc3 device/sources/QvaniseHidInput
           cp UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.c \
              UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.h \
              UniXNU/donor/UniXNU-qvanise/package/GpuPowerBoard.h \
+             UniXNU/donor/UniXNU-qvanise/package/SoftwareAesProbe.cpp \
              device/sources/UniXNU-qvanise/package/
           cp UniXNU/donor/UniXNU-qvanise/scripts/build-gop-legacy-display-27.py \
              device/sources/UniXNU-qvanise/scripts/
+          cp UniXNU/donor/UniXNU-qvanise/drivers/QcomDwc3/QcomDwc3.cpp \
+             UniXNU/donor/UniXNU-qvanise/drivers/QcomDwc3/QcomEusb2Phy.h \
+             UniXNU/donor/UniXNU-qvanise/drivers/QcomDwc3/QcomQmpUsb3.h \
+             UniXNU/donor/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h \
+             device/sources/UniXNU-qvanise/drivers/QcomDwc3/
+          cp UniXNU/donor/UniXNU-qvanise/drivers/QvaniseHidInput/NativeHidInput.cpp \
+             device/sources/QvaniseHidInput/
           test -f device/sources/UniXNU-qvanise/package/QcomRpmh.c
+          test -f device/sources/QvaniseHidInput/NativeHidInput.cpp
+          test -f device/sources/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
       - name: Tools
-        run: brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3
+        run: brew install llvm lld mtools dosfstools dtc cmake ninja pkgconf bison rustup zstd openssl@3
 
       - name: Cache build trees
         uses: actions/cache@v4
@@ -137,6 +152,64 @@ jobs:
         working-directory: device
         shell: bash
         run: python3 scripts/build_qvanise_kernel.py
+
+      # Stage 2 (opt-in): direct-UFS storage kernel + runtime trust bundle + 1 GiB payload FAT.
+      # Inputs are restored from the private bundle into device/stage2-inputs/.
+      - name: Prepare Stage-2 inputs and display oracle
+        if: inputs.build_stage2
+        working-directory: device
+        shell: bash
+        run: |
+          ln -sfn "$GITHUB_WORKSPACE/UniXNU" sources/UniXNU
+          mkdir -p evidence out/ufs-100g
+          cp -a stage2-inputs/device.json device.json
+          cp -a stage2-inputs/evidence/. evidence/
+          cp -a stage2-inputs/out/ufs-100g/. out/ufs-100g/
+          python3 scripts/prepare_pad_display_reference.py
+
+      # The HID build imports the generated IOHIDDevice interface from the
+      # CommandLineTools SDK cache; reuse the runner's installed macOS SDK by symlink.
+      - name: Prepare macOS SDK HID interface cache (symlink)
+        if: inputs.build_stage2
+        working-directory: device
+        shell: bash
+        run: |
+          sdk_cache=".cache/pad-metal-linux/sdk-extract/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk"
+          host_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          header="$host_sdk/System/Library/Frameworks/Kernel.framework/Versions/A/Headers/HIDDriverKit/IOHIDDevice.h"
+          rm -rf -- "$sdk_cache"
+          mkdir -p "$(dirname "$sdk_cache")"
+          if [ -f "$header" ]; then
+            ln -sfn "$host_sdk" "$sdk_cache"
+          else
+            header="$(find "$host_sdk" "$(xcode-select -p)" -path '*/HIDDriverKit/IOHIDDevice.h' -print -quit 2>/dev/null || true)"
+            if [ -z "$header" ]; then
+              echo "HIDDriverKit/IOHIDDevice.h was not found in the installed macOS SDK" >&2
+              exit 1
+            fi
+            headers_dir="$(dirname "$(dirname "$header")")"
+            mkdir -p "$sdk_cache/System/Library/Frameworks/Kernel.framework/Versions/A"
+            ln -sfn "$headers_dir" "$sdk_cache/System/Library/Frameworks/Kernel.framework/Versions/A/Headers"
+          fi
+          test -f "$sdk_cache/System/Library/Frameworks/Kernel.framework/Versions/A/Headers/HIDDriverKit/IOHIDDevice.h"
+
+      - name: Build Stage-2 direct-UFS storage kernel (macOS runner only)
+        if: inputs.build_stage2
+        working-directory: device
+        shell: bash
+        run: python3 scripts/build_pad_storage_kernel.py --direct-ufs
+
+      - name: Prepare Stage-2 runtime trust bundle (macOS runner only)
+        if: inputs.build_stage2
+        working-directory: device
+        shell: bash
+        run: python3 scripts/build_pad_storage_runtime.py --direct-ufs
+
+      - name: Build Stage-2 direct-UFS payload (macOS runner only)
+        if: inputs.build_stage2
+        working-directory: device
+        shell: bash
+        run: python3 scripts/build_pad_storage_payload.py --direct-ufs
 
       # macOS native alternative to make_pad_data_linux.py: hdiutil -layout NONE
       # -fs APFS + ditto from the 26C62 IPSW system volume; no Linux apfsprogs.
@@ -173,6 +246,10 @@ jobs:
           path: |
             UniXNU/out/**/logs/*.log
             device/logs/*.json
-            device/out/ufs-100g/unixnu-data.apfs.json
+            device/evidence/*.json
+            device/out/ufs-100g/*.json
+            device/out/ufs-100g/unixnu-boot.fat
+            UniXNU/out/qvanise/macos-27.3-26C5035r/qvanise_macos/storage-ufs/kernel/kernel.macho
+            UniXNU/out/qvanise/macos-27.3-26C5035r/qvanise_macos/storage-ufs/kernel/kernel.json
           if-no-files-found: warn
           retention-days: 7

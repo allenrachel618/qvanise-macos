@@ -2,10 +2,12 @@
 """Fetch and qualify the same-release concrete original display ABI reference."""
 import hashlib
 import json
-from pathlib import Path
+import platform
+import shutil
 import struct
 import subprocess
 import sys
+from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,9 +18,23 @@ from unixnu.config import Context
 from kc_image import Image
 
 
+def lzfse_decode(payload, raw):
+    if platform.system() == "Darwin":
+        tool = shutil.which("compression_tool") or "/usr/bin/compression_tool"
+        if Path(tool).is_file():
+            subprocess.run([tool, "-decode", "-a", "lzfse", "-i", str(payload), "-o", str(raw)], check=True)
+            return
+    for candidate in (shutil.which("lzfse"), "/opt/unixnu-linux/bin/lzfse"):
+        if candidate and Path(candidate).is_file():
+            subprocess.run([candidate, "-decode", "-i", str(payload), "-o", str(raw)], check=True)
+            return
+    raise SystemExit("No lzfse decoder (macOS compression_tool or Linux lzfse)")
+
+
 def main():
     options = cli.parser().parse_args(["ipsw", "info", "-D", str(ROOT), "--os", "macos-27"])
     ctx = Context(options)
+    build = ctx.board["ipsw"]["build"]
     source = ipsw.Ipsw(ctx)
     source.identity = next(item for item in source.manifest["BuildIdentities"]
                            if item["Info"]["DeviceClass"] == "vma2macosap" and
@@ -29,9 +45,11 @@ def main():
     digest = source.identity["Manifest"]["KernelCache"]["Digest"]
     if hashlib.sha384(encoded).digest() != digest:
         raise SystemExit("Concrete reference differs from the original BuildManifest digest")
-    payload, raw = source.cache / "payload.lzfse", source.cache / "kernelcache.fat"
+    cache = ROOT / "out/build/ipsw" / build / "oracle-vma2"
+    cache.mkdir(parents=True, exist_ok=True)
+    payload, raw = cache / "payload.lzfse", cache / "kernelcache.fat"
     payload.write_bytes(ipsw.im4p_payload(encoded))
-    subprocess.run([ROOT / ".cache/pad-toolchain/bin/lzfse", "-decode", "-i", payload, "-o", raw], check=True)
+    lzfse_decode(payload, raw)
     data = raw.read_bytes()
     if data[:4] == b"\xca\xfe\xba\xbe":
         slices = [struct.unpack_from(">5I", data, 8 + 20 * index)
@@ -41,7 +59,7 @@ def main():
             raise SystemExit("Need exactly one arm64e reference slice")
         _, _, offset, size, _ = arm64e[0]
         data = data[offset:offset + size]
-    path = source.cache / "kernelcache.decompressed"
+    path = cache / "kernelcache.decompressed"
     path.write_bytes(data)
     payload.unlink()
     raw.unlink()
@@ -53,9 +71,13 @@ def main():
     family = Image(data, oracle.entries["com.apple.iokit.IOMobileGraphicsFamily"][1])
     family_table = next(address for address, names in family.symbols().items()
                         if "__ZTV25IOMobileFramebufferLegacy" in names) + 16
-    target = Image((ROOT / "out/build/ipsw/26C5035r/kernelcache.decompressed").read_bytes())
+    target_path = ROOT / "out/build/ipsw" / build / "kernelcache.decompressed"
+    if not target_path.is_file():
+        raise SystemExit(f"Missing {target_path}; restore the original kernelcache first")
+    target = Image(target_path.read_bytes())
     target_fixups = target.fixups()
-    abi = json.loads((ROOT / "scripts/legacy-display-26C5035r.json").read_text())
+    abi_path = ROOT / "scripts" / f"abi-{build}" / f"legacy-display-{build}.json"
+    abi = json.loads(abi_path.read_text())
     base = int(abi["vtable"], 16)
     if any(fixups[family_table + index * 8][1:] != target_fixups[base + index * 8][1:]
            for index in range(len(abi["slots"]))):
@@ -66,7 +88,7 @@ def main():
         if value[1:] != (1, 0, int(abi["slots"][index][1], 16), 1):
             raise SystemExit("Concrete original display has another abstract-method schema")
         overrides[str(index)] = dict(target=hex(value[0]), diversity=value[3], auth=1, key=0, address_diversity=1)
-    record = dict(parent_ipsw=source.spec, build="26C5035r", device_class="vma2macosap",
+    record = dict(parent_ipsw=source.spec, build=build, device_class="vma2macosap",
                   member=source.member("KernelCache"), component_digest_hex=digest.hex(),
                   packed_sha256=hashlib.sha256(encoded).hexdigest(), decompressed_sha256=hashlib.sha256(data).hexdigest(),
                   decompressed_path=str(path.relative_to(ROOT)), oracle_class="AppleParavirtDisplay",

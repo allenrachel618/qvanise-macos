@@ -42,6 +42,34 @@ REQUIRED = (
 )
 
 
+# The DarwinBoot command line buffer holds 1000 bytes; the 75-entry Stage-1 set
+# is 1147 bytes.  The storage checkpoint build omits the peripheral flags whose
+# drivers are not enabled in this build (touch/keyboard/audio/GPU/Wi-Fi/verbose
+# GPU logs) while keeping the canonical base, console, display-link and AKS flags.
+STAGE2_OMIT_PREFIXES = (
+    "touch=", "touch-hid=", "buttons=", "keyboard=", "backlight=", "cpufreq=",
+    "dpu-scanout=", "no-lc=", "vsync=", "vsync-fixed=", "usb=", "adsp=", "audio=",
+    "wifi=", "ethernet=", "bluetooth=", "fb-half=", "fb-gpu=", "fb-bgra=",
+    "gpu-power=", "gpu-metal=", "gpu-dcvs=", "gpu-addon=", "ca-triple-buffer=",
+    "ca-free-wakeup=", "diag=", "diag-export=", "log-gpu=", "log-video=",
+    "log-bluetooth=", "offline-hid-", "offline-key-events=",
+)
+
+
+def stage2_storage_args():
+    """Unique Stage-2 storage-checkpoint arguments that fit the 1000-byte command line."""
+    args, seen = [], set()
+    for item in merged():
+        if item in seen or item.startswith(STAGE2_OMIT_PREFIXES):
+            continue
+        seen.add(item)
+        args.append(item)
+    line = " ".join(args)
+    if len(line) > 1000:
+        raise ValueError(f"Stage-2 command line is {len(line)} bytes; the limit is 1000")
+    return args
+
+
 def merged():
     args = []
     seen = set()

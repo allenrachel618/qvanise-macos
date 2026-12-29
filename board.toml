@@ -88,7 +88,7 @@ app_volume_uuid = "F6E84ED8-DAA3-4414-81E8-D96CF0DBFFBA"
 app_image_sha256 = "39d84bfdfb7ed778ee7e9b3340a20b2dbfe4bb4c9c092d47d0f5ffa9931b479e"
 
 [device_tree]
-source = "device:dts/qvanise.dts"
+source = "device:private/evidence/qvanise.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]
@@ -187,7 +187,7 @@ build = "26C62"
 data_seed_tool = "scripts/make-macos-data-seed.py"
 data_gib = 32
 skip_setup = false
-boot_shims = true
+boot_shims = false
 gpu_addon = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 

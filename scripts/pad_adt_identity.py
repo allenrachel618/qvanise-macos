@@ -35,9 +35,13 @@ def bound_adb_serial(device_path=ROOT / "device.json"):
 
 def bound_board_serial(device_path=ROOT / "device.json"):
     raw = bound_adb_serial(device_path).upper()
-    if not re.fullmatch(r"[0-9A-F]{8}", raw):
-        raise ValueError(f"Unexpected bound hardware serial {raw!r}")
-    return f"OPD{raw}"
+    # Reference OnePlus boards expose 8 hex digits and use an OPD prefix; the
+    # QVANISE tablet reports its genuine 16-character alphanumeric serial.
+    if re.fullmatch(r"[0-9A-F]{8}", raw):
+        return f"OPD{raw}"
+    if re.fullmatch(r"[0-9A-Z]{8,16}", raw):
+        return raw
+    raise ValueError(f"Unexpected bound hardware serial {raw!r}")
 
 
 def encode_iodt_serial_number(serial):

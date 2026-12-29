@@ -16,6 +16,15 @@ from unixnu import cli
 from unixnu.config import Context, parse_config
 
 
+def display_path(path):
+    """Device-relative when inside the device repository, otherwise an absolute host path."""
+    path = Path(path).resolve()
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--direct-ufs", action="store_true", help="Bind Data to the separate QVANISE UFS partition")
@@ -178,13 +187,19 @@ def main():
     if opts.direct_ufs:
         extra_flags += " -DXNU_PAD_DIRECT_UFS=1"
         archives = ctx.board["kernel"]["archives"]
-        archives[archives.index("component:ArmCpu")] = "build_pad_armcpu.py"
+        if "component:ArmCpu" in archives:
+            archives[archives.index("component:ArmCpu")] = "build_pad_armcpu.py"
+        elif "build_pad_armcpu.py" not in archives:
+            raise SystemExit("Review the QVANISE ArmCpu archive recipe")
         ctx.board["kernel"]["embedded_components"]["ArmCpu"] = "build_pad_armcpu.py"
-        ctx.board["components"]["include"].append("QcomGeniSpi")
+        if "QcomGeniSpi" not in ctx.board["components"]["include"]:
+            ctx.board["components"]["include"].append("QcomGeniSpi")
         ctx.board["kernel"]["embedded_components"]["QcomGeniSpi"] = "build_pad_source_storage.py"
     text += "\nCONFIG_XNU_EXTRA_CFLAGS=" + json.dumps(extra_flags) + "\n"
-    extra_archives = config["XNU_EXTRA_LD_ARCHIVES"] + " -Wl,-force_load,{tree}/build/qvanise-source-storage/libQvaniseSourceStorage.a"
-    if opts.direct_ufs:
+    extra_archives = config["XNU_EXTRA_LD_ARCHIVES"]
+    if "libQvaniseSourceStorage.a" not in extra_archives:
+        extra_archives += " -Wl,-force_load,{tree}/build/qvanise-source-storage/libQvaniseSourceStorage.a"
+    if opts.direct_ufs and "libPadWatchdog.a" not in extra_archives:
         extra_archives += " -Wl,-force_load,{tree}/build/qvanise-watchdog/libPadWatchdog.a"
     os.environ["UNIXNU_PAD_A750_GMU_DMA"] = "1" if gmu_dma else "0"
     os.environ["UNIXNU_PAD_A750_GMU_FIRMWARE"] = "1" if gmu_firmware else "0"
@@ -199,7 +214,7 @@ def main():
         extra_archives += " -Wl,-force_load,{tree}/build/qvanise-a750-dma/libPadA750Dma.a"
     if opts.a750_graphics:
         extra_archives += " -Wl,-force_load,{tree}/build/adreno740-accelerator/libAdreno740Accelerator.late.a"
-    if not opts.gop_display:
+    if not opts.gop_display and "libGopFramebuffer.late.a" not in extra_archives:
         extra_archives += " -Wl,-force_load,{tree}/build/gop-framebuffer/libGopFramebuffer.late.a"
     text += "CONFIG_XNU_EXTRA_LD_ARCHIVES=" + json.dumps(extra_archives) + "\n"
     text += "CONFIG_XNU_OWNER_DATA_VOLUME_UUID=" + json.dumps(seed_record["volume_uuid"]) + "\n"
@@ -242,8 +257,8 @@ def main():
                   wcn7850_stack_linked=opts.wifi_stack, bluetooth_linked=opts.bluetooth,
                   iris33_linked=opts.iris33,
                   root_policy_bundle="evidence/root-policy-build.json",
-                  data_seed=str(seed.relative_to(ROOT)),
-                  data_volume_uuid=seed_record["volume_uuid"], kernel=str(Path(linked["output"]).relative_to(ROOT)),
+                  data_seed=display_path(seed),
+                  data_volume_uuid=seed_record["volume_uuid"], kernel=display_path(linked["output"]),
                   kernel_sha256=linked["candidate_sha256"], native_sha256=linked["inputs"]["native_sha256"],
                   native_kernel_input_cpu_subtype=linked["statistics"]["native_kernel_input_cpu_subtype"],
                   native_kernel_member_cpu_subtype=linked["statistics"]["native_kernel_member_cpu_subtype"],

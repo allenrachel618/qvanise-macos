@@ -1059,7 +1059,8 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     ctx.board["payload"]["adt"].update(owned_memory_excluded_ranges=64, owned_memory_outside_ranges=64)
     if checkpoint == "graphics-console-trace":
         ctx.board["payload"]["adt"]["loader_inputs"] = True
-    ctx.board["payload"]["kernel_args"] += ["data-persist=2"]
+    if "data-persist=2" not in ctx.board["payload"]["kernel_args"]:
+        ctx.board["payload"]["kernel_args"].append("data-persist=2")
     if ufs_poll:
         ctx.board["payload"]["kernel_args"].append("qvanise-ufs-poll=1")
     platform_stages = {"platform-configure": 1, "platform-registered": 5}
@@ -1114,9 +1115,12 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     temporary.replace(target)
     root_image = base / "storage/userdata/userdata-root.img"
     root_target = target.with_name("unixnu-root.img")
-    if not root_target.exists():
-        os.link(root_image, root_target)
-    elif not root_target.samefile(root_image):
+    if root_image.is_file():
+        if not root_target.exists():
+            os.link(root_image, root_target)
+        elif not root_target.samefile(root_image):
+            raise SystemExit("Unexpected existing UFS root image")
+    elif root_target.exists():
         raise SystemExit("Unexpected existing UFS root image")
     report = dict(boot=str(target), root=str(root_target), data=data["output"],
                   memory_window_bytes=high - upper_start, memory_envelope=[low, high],
@@ -1304,7 +1308,7 @@ def main():
             parser.error("SPI IPIs require a direct UFS boot with multiple CPUs")
         routes = json.loads((ROOT / "evidence/qvanise-ipi-inputs.json").read_text())
         serial = json.loads((ROOT / "device.json").read_text())["adb_serial"]
-        selected_spis = set(range(1008, 1008 + opts.cpu_limit))
+        selected_spis = set(range(1004, 1004 + opts.cpu_limit))
         if (routes["serial"] != serial or max(selected_spis) > routes["implemented_intid_max"]
                 or not selected_spis.issubset(routes["unused_in_stock_fdt"])):
             parser.error("The bound QVANISE GIC evidence does not cover the requested SPI routes")
@@ -1386,6 +1390,9 @@ def main():
         parser.error("A750 clock and power diagnostics require a boot trace checkpoint")
     args = cli.parser().parse_args(["build", "payload", "-D", str(ROOT), "--os", "macos-27", "--target", "DEBUG"])
     ctx = Context(args)
+    if opts.direct_ufs:
+        from qvanise_kernel_args import stage2_storage_args
+        ctx.board["payload"]["kernel_args"] = stage2_storage_args()
     base = ctx.work
     ctx.work = base / ("storage-ufs" if opts.direct_ufs else "storage")
     ctx.tree, ctx.logs = ctx.work / "tree", ctx.work / "logs"
@@ -1404,7 +1411,9 @@ def main():
     ctx.board["payload"]["root_policies"] = str(ctx.tree / "build/qvanise-source-storage/root-policies.bin")
     ctx.board["payload"]["title"] = "QVANISE macOS" if display else "QVANISE authenticated storage checkpoint"
     ctx.board["payload"]["timeout"] = -1
-    ctx.board["payload"]["kernel_args"] += ["native-source-storage=1", "native-ufs-root=1", "pmgr=2"]
+    for item in ("native-source-storage=1", "native-ufs-root=1", "pmgr=2"):
+        if item not in ctx.board["payload"]["kernel_args"]:
+            ctx.board["payload"]["kernel_args"].append(item)
     if display:
         ctx.board["payload"]["kernel_args"] += [
             "offline-mobile-graphics-load=1", "offline-legacy-phase=4", "offline-legacy-register=1",
@@ -1413,12 +1422,14 @@ def main():
         ]
     if opts.direct_ufs:
         if opts.cpu_limit:
-            ctx.board["payload"]["kernel_args"].append(f"cpus={opts.cpu_limit}")
-            if opts.cpu_limit > 1:
+            if f"cpus={opts.cpu_limit}" not in ctx.board["payload"]["kernel_args"]:
+                ctx.board["payload"]["kernel_args"].append(f"cpus={opts.cpu_limit}")
+            if opts.cpu_limit > 1 and "armcpu-self-ipi=1" not in ctx.board["payload"]["kernel_args"]:
                 # XNU keeps cross-core signals disabled until each CPU takes its first IPI.
                 ctx.board["payload"]["kernel_args"].append("armcpu-self-ipi=1")
         if opts.spi_ipis:
-            ctx.board["payload"]["kernel_args"].append("armcpu-spi-ipi=1")
+            if "armcpu-spi-ipi=1" not in ctx.board["payload"]["kernel_args"]:
+                ctx.board["payload"]["kernel_args"].append("armcpu-spi-ipi=1")
             # With all cores online, a real pmap teardown measured 6.472 ms
             # against the generic 6.250 ms limit.
             machine_timeouts = ctx.board.setdefault("adt", {}).setdefault("chosen", {}).setdefault("machine-timeouts", {})
