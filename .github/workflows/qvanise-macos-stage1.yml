@@ -1,6 +1,6 @@
 # qvanise macOS 27.3 (16 KiB direct UFS) — GitHub Actions private runner
-# Compliance: caihong-derived LICENSE is NC-NR-MITNC-1.0 (non-commercial,
-# no redistribution). This repo MUST remain PRIVATE; upload text logs/JSON only.
+# License: BSD-2-Clause-Patent (see LICENSE and LICENSES/).
+# Upload text logs/JSON metadata only; never commit private inputs or PATs.
 # Private Apple/vendor inputs and UNIXNU_UNIQUE_CHIP_ID go via Secrets.
 name: qvanise-macos-stage1
 

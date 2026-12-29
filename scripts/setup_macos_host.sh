@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # qvanise macOS 27.3 (16 KiB direct UFS) — Apple Silicon host setup + build
 # Run on a privately rented Apple Silicon Mac mini (macOS 26 + Xcode 26.6).
-# Private non-commercial research; wipe private inputs before returning the host.
+# Private Apple/vendor inputs are provided at runtime; wipe them before returning the host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

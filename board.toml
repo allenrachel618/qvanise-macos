@@ -1,5 +1,5 @@
 # qvanise (nubia Pad Pro NT01 / PQ83P02) — macOS 27.3 independent port
-# Baseline: breezeczz/UniXNU-caihong (private non-commercial research copy).
+# Baseline: breezeczz/UniXNU-caihong (reference port; qvanise hardware values verified separately).
 # Stage 1 direct-UFS configuration: 16 KiB kernel + MCQ direct UFS + one-time GPT/APFS
 # init, hardware-verified qvanise fields, explicit TODOs only for runner-generated hashes.
 schema_version = 2

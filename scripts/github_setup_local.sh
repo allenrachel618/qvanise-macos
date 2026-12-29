@@ -44,7 +44,7 @@ for repo in "$REPO_MACOS" "$REPO_UNIXNU" "$REPO_UEFI"; do
   if gh repo view "$OWNER/$repo" >/dev/null 2>&1; then
     echo "repo exists: $OWNER/$repo"
   else
-    gh repo create "$repo" --private --description "qvanise macOS private non-commercial research" || true
+    gh repo create "$repo" --private --description "qvanise macOS port (nubia Pad Pro NT01)" || true
     echo "created private repo: $OWNER/$repo"
   fi
 done
