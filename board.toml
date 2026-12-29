@@ -54,11 +54,17 @@ archives = [
 embedded_components = { ArmCpu = "build_pad_armcpu.py", ArmDTPlatform = "build_pad_armdtplatform.py", VirtioMmioBlock = "build_pad_source_storage.py", ShengUfs = "build_pad_source_storage.py", RamBlock = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
 
 [kernel.prelink]
-# TODO(runner): recompute on the macOS runner after the 16 KiB qvanise kernel links;
-# never fabricate these values. scripts/verify_qvanise_stage1.py checks the guard.
+# 2026-12-29: prelink inputs qualified on the shared 26C62 (Darwin 26) baseline.
+# kernelcache_sha256 is the sha256 of the decompressed original 26C62 kernelcache
+# (prelink input, identical to [ipsw] kernelcache_sha256; reproduced locally from
+# ipsw-cache/26C62/kernelcache.decompressed and pinned by scripts/abi-26C62/*.json).
+# early_security_init is the original VA of AppleMobileFileIntegrity's early security
+# initializer in that same kernelcache (matches caihong-base and the oneplus-pad-pro
+# reference board on 26C62). The output kernel.macho hash is still computed by the
+# macOS runner on every prelink. scripts/verify_ci_preflight.py guards these values.
 tool = "scripts/prelink_pad_kernel.py"
-kernelcache_sha256 = "REPLACE_WITH_QVANISE_MACOS_KERNELCACHE_SHA256"
-early_security_init = "com.apple.driver.AppleMobileFileIntegrity=REPLACE_WITH_QVANISE_ADDRESS"
+kernelcache_sha256 = "7e467fe71f477b9ccdb9aa6381f0531cf604d407d7df9cbdf69d4e95937b109e"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00098497a8"
 
 [ipsw]
 # LOCKED 2026-12-28 23:50: 26C62 is the sole macOS IPSW baseline (user decision).

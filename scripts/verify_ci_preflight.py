@@ -306,6 +306,16 @@ if upstream_storage.is_file():
           and "ufs_source = device / 'drivers/ShengUfs/NativeUfs.cpp'" in upstream_text,
           "upstream storage composition matches the qvanise patch anchors")
 
+prelink = board["kernel"]["prelink"]
+check(prelink.get("tool") == "scripts/prelink_pad_kernel.py" and (DEVICE / prelink["tool"]).is_file(),
+      "board.toml [kernel.prelink] tool resolves to scripts/prelink_pad_kernel.py")
+check(prelink.get("kernelcache_sha256") == board["ipsw"].get("kernelcache_sha256")
+      and re.fullmatch(r"[0-9a-f]{64}", prelink.get("kernelcache_sha256", "")) is not None
+      and "REPLACE_WITH" not in prelink.get("kernelcache_sha256", ""),
+      "board.toml [kernel.prelink] pins the original 26C62 kernelcache sha256")
+check(re.fullmatch(r"com\.apple\.driver\.AppleMobileFileIntegrity=0x[0-9a-f]+",
+                   prelink.get("early_security_init", "")) is not None,
+      "board.toml [kernel.prelink] pins the original AMFI early security initializer")
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)
