@@ -22,8 +22,9 @@ page_size = 16384
 
 [components]
 # Stage 1: direct-UFS/watchdog/source-storage components; ICE disabled by default.
+# ShengUfs is the canonical upstream components.toml registry ID (host-only bridge).
 # Stage 2: evaluate QvaniseHidInput, QvaniseNovatekTouch, unixnu-coverd, Route 3 NativeMetal.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QvaniseUfs", "QcomGeniSpi", "GopFramebuffer", "VerifiedRoot"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "ShengUfs", "QcomGeniSpi", "GopFramebuffer", "VerifiedRoot"]
 
 [kernel]
 defconfig = "qvanise_macos_defconfig"
