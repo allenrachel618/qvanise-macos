@@ -1288,6 +1288,55 @@ QVANISE_STAGE1_WEAK int qvanise_panel_set_cabc(unsigned mode) { (void)mode; retu
 QVANISE_STAGE1_WEAK int qvanise_panel_set_hz(int hz) { (void)hz; return ENODEV; }
 QVANISE_STAGE1_WEAK size_t qvanise_pencil_report(char *out, size_t size) { (void)out; (void)size; return 0; }
 QVANISE_STAGE1_WEAK unsigned qvanise_pmic_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_audio_driver_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_audio_dsp_get(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_audio_dsp_set(const char *cmd) { (void)cmd; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_audio_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_backlight_get_level(int32_t *outLevel) { if (outLevel) *outLevel = 0; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_backlight_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_bluetooth_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_board_clock_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_camera_capture_test(int sensorSel) { (void)sensorSel; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_camera_get_focus(void) { return 0; }
+QVANISE_STAGE1_WEAK int qvanise_camera_get_torch(void) { return 0; }
+QVANISE_STAGE1_WEAK size_t qvanise_camera_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_camera_set_focus(int pos) { (void)pos; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_camera_set_torch(int pct) { (void)pct; return ENODEV; }
+QVANISE_STAGE1_WEAK const void *qvanise_camera_snapshot_buf(size_t *outLen) { if (outLen) *outLen = 0; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_capture_console_state(uint32_t *generation) { if (generation) *generation = 0; return ENODEV; }
+QVANISE_STAGE1_WEAK bool qvanise_capture_scanout(uint16_t *pixels, size_t capacity, uint16_t width, uint16_t *height, uint32_t *frame) { (void)pixels; (void)capacity; (void)width; (void)height; (void)frame; return false; }
+QVANISE_STAGE1_WEAK unsigned qvanise_charger_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_cover_wireless_cmd(const uint8_t *buf, size_t len) { (void)buf; (void)len; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_cpu_idle_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_cpufreq_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_display_power_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK void qvanise_display_sleep_request(bool sleep) { (void)sleep; }
+QVANISE_STAGE1_WEAK int qvanise_dp_get_control(void) { return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_dp_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_dp_set_control(int cmd) { (void)cmd; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_dpu_capture(unsigned tap, uint16_t *pixels, unsigned w, unsigned h) { (void)tap; (void)pixels; (void)w; (void)h; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_dpu_cold_reset_run(void) { return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_dpu_dump_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_wifi_power_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK uint64_t qvanise_cache_ranges[4] = { 0, 0, 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_committed_swaps[3] = { 0, 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_cpu_id_regs[8][12] = {{ 0 }};
+QVANISE_STAGE1_WEAK uint32_t qvanise_direct_latches = 0;
+QVANISE_STAGE1_WEAK uint32_t qvanise_display_cadence[11] = { 0 };
+QVANISE_STAGE1_WEAK uint32_t qvanise_display_queue_events[3] = { 0, 0, 0 };
+QVANISE_STAGE1_WEAK volatile int qvanise_dpu_deep_sleep_enable = 0;
+QVANISE_STAGE1_WEAK volatile int qvanise_dpu_dvfs_enable = 0;
+QVANISE_STAGE1_WEAK uint32_t qvanise_dpu_interrupts[5] = { 0, 0, 0, 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_fence_dispatch[3] = { 0, 0, 0 };
+QVANISE_STAGE1_WEAK uint32_t qvanise_fence_gate[2] = { 0, 0 };
+QVANISE_STAGE1_WEAK uint32_t qvanise_gpu_fence_snapshots = 0;
+QVANISE_STAGE1_WEAK uint32_t qvanise_gpu_fence_wakeups[2] = { 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_gpu_progress[2] = { 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_read_worker[2] = { 0, 0 };
+QVANISE_STAGE1_WEAK uint32_t qvanise_scanout_clean_frames[3] = { 0, 0, 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_stall_job[12] = { 0 };
+QVANISE_STAGE1_WEAK uint64_t qvanise_swap_history_skipped = 0;
+QVANISE_STAGE1_WEAK uint64_t qvanise_swap_queue[5] = { 0, 0, 0, 0, 0 };
 #undef QVANISE_STAGE1_WEAK
 extern uint32_t qvanise_direct_latches __attribute__((weak_import));
 
