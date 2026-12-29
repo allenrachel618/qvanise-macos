@@ -1380,6 +1380,11 @@ QVANISE_STAGE1_WEAK unsigned armcpu_pad_sgi_probe(char *out, unsigned size) { (v
 QVANISE_STAGE1_WEAK volatile uint32_t armcpu_pad_spi_ipi_config = 0;
 QVANISE_STAGE1_WEAK uint32_t armcpu_sleep_get_wake_after(void) { return 0; }
 QVANISE_STAGE1_WEAK void armcpu_sleep_set_wake_after(uint32_t seconds) { (void)seconds; }
+QVANISE_STAGE1_WEAK bool qvanise_sleep_can_collapse(void) { return false; }
+QVANISE_STAGE1_WEAK bool qvanise_sleep_can_wait(void) { return false; }
+QVANISE_STAGE1_WEAK uint32_t qvanise_bcast_sleep_irq(void) { return 0; }
+QVANISE_STAGE1_WEAK bool qvanise_bcast_sleep_arm(uint64_t delayTicks) { (void)delayTicks; return false; }
+QVANISE_STAGE1_WEAK void qvanise_bcast_sleep_disarm(void) {}
 #undef QVANISE_STAGE1_WEAK
 extern uint32_t qvanise_direct_latches __attribute__((weak_import));
 

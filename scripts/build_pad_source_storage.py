@@ -677,8 +677,7 @@ if direct_ufs:
 remove = '''    boot_log_defaults = out / 'BootLogDefaults.c'
     boot_log_defaults.write_text(weak_defaults(device_source('BootLog.c')))
 '''
-entry = '''               device_source('SourceRootBinding.cpp'), device_source('SourceIsolatedRoot.cpp'),
-               device_source('BootLog.c'), boot_log_defaults, device_source('BootReset.c'),'''
+entry = '''               device_source('SourceRootBinding.cpp'), device_source('BootLog.c'), boot_log_defaults, device_source('BootReset.c'),'''
 if source.count(remove) != 1 or source.count(entry) != 1:
     raise SystemExit("Review the changed upstream storage composition")
 # The qvanise direct-UFS package carries the source storage, root policy and root

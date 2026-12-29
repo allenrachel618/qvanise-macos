@@ -30,8 +30,10 @@ include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "XnuP
 defconfig = "qvanise_macos_defconfig"
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
 # Upstream arm64e series already contains arm64-bcm2837-16k-option.patch (90 patches);
-# qvanise macOS uses arch+os series only, no device-specific patch series.
-patch_series = ["arch:patches/xnu/series", "device:patches/xnu/soc-series", "os:patches/xnu/series"]
+# the board series and the edge series (platform sleep, deep idle, bindfs, builtins)
+# follow the reference board layout on the updated UniXNU base.
+patch_series = ["arch:patches/xnu/series", "device:patches/xnu/soc-series", "os:patches/xnu/series",
+               "device:patches/xnu/series", "device:patches/xnu/edge-series"]
 # Stage 1 direct-UFS archives: PadUfsMcq.inc / PadUfsIce.inc (ICE default off) /
 # DirectUfsData.inc / PadWatchdog.cpp are adapted in package/ and linked via
 # -DXNU_PAD_DIRECT_UFS=1 plus CONFIG_XNU_EXTRA_LD_ARCHIVES in qvanise_macos_defconfig.
@@ -39,7 +41,7 @@ archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
   "build_pad_armdtplatform.py",
-  "component:ArmCpu",
+  "build_pad_armcpu.py",
   "component:SoftwareAES",
   "build-software-aes-bindings.py",
   "build-libpthread-kernel.py",
@@ -49,7 +51,7 @@ archives = [
   "build_pad_watchdog.py",
   "build_pad_display.py",
 ]
-embedded_components = { ArmDTPlatform = "build_pad_armdtplatform.py", VirtioMmioBlock = "build_pad_source_storage.py", ShengUfs = "build_pad_source_storage.py", RamBlock = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
+embedded_components = { ArmCpu = "build_pad_armcpu.py", ArmDTPlatform = "build_pad_armdtplatform.py", VirtioMmioBlock = "build_pad_source_storage.py", ShengUfs = "build_pad_source_storage.py", RamBlock = "build_pad_source_storage.py", AppleKeyStoreState = "build_pad_display.py" }
 
 [kernel.prelink]
 # TODO(runner): recompute on the macOS runner after the 16 KiB qvanise kernel links;

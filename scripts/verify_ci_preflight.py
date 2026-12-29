@@ -262,6 +262,18 @@ check(all(name in kernel_support for name in ("native_legacy_stage", "native_adr
 check(all(name in kernel_support for name in ("arm64_platform_sleep_hook", "armcpu_emergency_reset",
         "armcpu_pad_sgi_probe", "armcpu_sleep_get_wake_after", "armcpu_sleep_set_wake_after")),
       "kernel support carries weak Stage-1 fallbacks for the ArmCpu sleep/reset hooks")
+board_series = board["kernel"].get("patch_series", [])
+check("device:patches/xnu/series" in board_series and "device:patches/xnu/edge-series" in board_series,
+      "board.toml applies the device and edge XNU series")
+check("build_pad_armcpu.py" in board["kernel"]["archives"] and "component:ArmCpu" not in board["kernel"]["archives"]
+      and board["kernel"].get("embedded_components", {}).get("ArmCpu") == "build_pad_armcpu.py",
+      "board.toml builds ArmCpu through the qvanise SPI-IPI overlay")
+armcpu_overlay = (DEVICE / "patches/armcpu/qvanise-spi-ipi-routes.patch").read_text()
+check("qvanise_sleep_can_collapse" in armcpu_overlay and "armcpu_wdt_armed" in armcpu_overlay,
+      "armcpu overlay carries the deep-sleep and watchdog hooks")
+check(all(name in kernel_support for name in ("qvanise_sleep_can_collapse", "qvanise_sleep_can_wait",
+        "qvanise_bcast_sleep_irq", "qvanise_bcast_sleep_arm", "qvanise_bcast_sleep_disarm")),
+      "kernel support carries weak Stage-1 fallbacks for the ArmCpu deep-sleep hooks")
 check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
       "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
 package_kernel_support = (DEVICE / "package/KernelSupport.c").read_text()
@@ -285,10 +297,11 @@ for name in ("SourceStorage.cpp", "SourceRootPolicies.cpp", "SourceRootBinding.c
 upstream_storage = UNIXNU / "scripts/build-sheng-source-storage.py"
 if upstream_storage.is_file():
     upstream_text = upstream_storage.read_text()
-    check("device_source('SourceIsolatedRoot.cpp')" in upstream_text
+    check("device_source('SourceIsolatedRoot.cpp')" not in upstream_text
+          and "device_source('BootLog.c')" in upstream_text
           and "device_source('BootReset.c')" in upstream_text
           and "boot_log_defaults = out / 'BootLogDefaults.c'" in upstream_text
-          and "device / 'drivers/ShengUfs/NativeUfs.cpp'" in upstream_text,
+          and "ufs_source = device / 'drivers/ShengUfs/NativeUfs.cpp'" in upstream_text,
           "upstream storage composition matches the qvanise patch anchors")
 
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")

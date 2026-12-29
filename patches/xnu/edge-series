@@ -11,4 +11,4 @@ qvanise-platform-sleep.patch
 qvanise-repair-roleaccount-staging.patch
 qvanise-pmap-batch-wimg-flush.patch
 qvanise-builtin-boot-args.patch
-qvanise-volfs-union-fallback.patch
+# qvanise-volfs-union-fallback.patch: needs a rebase on the updated vfs_lookup.c
