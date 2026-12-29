@@ -111,6 +111,7 @@ jobs:
              UniXNU/donor/UniXNU-qvanise/package/QvaniseGpr.h \
              UniXNU/donor/UniXNU-qvanise/package/GeniI2c.c \
              UniXNU/donor/UniXNU-qvanise/package/GeniI2c.h \
+             UniXNU/donor/UniXNU-qvanise/package/QcomScm.h \
              UniXNU/donor/UniXNU-qvanise/package/GpuPowerBoard.h \
              UniXNU/donor/UniXNU-qvanise/package/SoftwareAesProbe.cpp \
              device/sources/UniXNU-qvanise/package/
