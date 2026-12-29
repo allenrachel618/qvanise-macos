@@ -517,9 +517,13 @@ check('(b"darwinboot-memory-size", owned_window, high - upper_start)' in payload
 
 storage_kernel_script = (scripts_dir / "build_pad_storage_kernel.py").read_text()
 pmgr_build_script = (scripts_dir / "build_pad_pmgr.py").read_text()
-check('extra_flags += " -DXNU_QVANISE_PMGR=1"' in storage_kernel_script
-      and 'libQvanisePlatformPower.a' in storage_kernel_script,
-      "storage kernel config links qvanise PMGR archive and defines XNU_QVANISE_PMGR")
+ef_pos = storage_kernel_script.find('extra_flags += " -DXNU_QVANISE_PMGR=1"')
+ef_write = storage_kernel_script.find('json.dumps(extra_flags)')
+ea_pos = storage_kernel_script.find('extra_archives += " -Wl,-force_load," + pmgr_archive')
+ea_write = storage_kernel_script.find('json.dumps(extra_archives)')
+check(ef_pos != -1 and 0 < ef_write - ef_pos < 1200 and 'config.get("XNU_QVANISE_PMGR")' not in storage_kernel_script
+      and ea_pos != -1 and 0 < ea_write - ea_pos < 500,
+      "storage kernel adds XNU_QVANISE_PMGR and qvanise PMGR archive before writing .config")
 check('replace(legacy_macro, "XNU_QVANISE_PMGR")' in pmgr_build_script
       and ".cache/xnu-work/bsd/kern/bsd_init.c" in pmgr_build_script
       and "bsd_init.o" in pmgr_build_script,
