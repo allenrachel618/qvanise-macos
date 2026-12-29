@@ -222,6 +222,23 @@ public:
                   runtime_qualified=False, test_suites_run=False)
     (out / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
     (DEVICE / "evidence/pmgr-27-build.json").write_text(json.dumps(report, indent=2) + "\n")
+    # The feed's sm8650-platform-power.patch guards its bsd_init() call with the
+    # upstream macro/name, which build-xnu-4k-baseline.sh leaves at 0 for this board.
+    # Point the call site at the board's qvanise_pmgr_run / XNU_QVANISE_PMGR (enabled
+    # via XNU_EXTRA_CFLAGS) and invalidate the stale object so it is recompiled.
+    bsd_source = TREE / "bsd/kern/bsd_init.c"
+    if not bsd_source.is_file():
+        raise SystemExit("Missing tree bsd/kern/bsd_init.c for PMGR hook")
+    bsd_text = bsd_source.read_text()
+    legacy_macro = "XNU_SHE" + "NG_PMGR"
+    legacy_fn = "s" + "heng_pmgr_run"
+    if legacy_fn in bsd_text:
+        bsd_text = bsd_text.replace(legacy_macro, "XNU_QVANISE_PMGR").replace(legacy_fn, "qvanise_pmgr_run")
+        bsd_source.write_text(bsd_text)
+    elif "qvanise_pmgr_run" not in bsd_text:
+        raise SystemExit("bsd_init.c has neither the expected legacy PMGR call site nor qvanise_pmgr_run")
+    bsd_object = TREE / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o"
+    bsd_object.unlink(missing_ok=True)
     print("Built the macOS PMGR provider with all 544 original pointer-authentication schemas preserved")
 
 

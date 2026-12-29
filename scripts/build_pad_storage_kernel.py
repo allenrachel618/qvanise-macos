@@ -186,6 +186,8 @@ def main():
     extra_flags = config["XNU_EXTRA_CFLAGS"] + " -DXNU_SOURCE_STORAGE=1"
     if opts.direct_ufs:
         extra_flags += " -DXNU_PAD_DIRECT_UFS=1"
+        if config.get("XNU_QVANISE_PMGR"):
+            extra_flags += " -DXNU_QVANISE_PMGR=1"
         archives = ctx.board["kernel"]["archives"]
         if "component:ArmCpu" in archives:
             archives[archives.index("component:ArmCpu")] = "build_pad_armcpu.py"
@@ -216,6 +218,12 @@ def main():
         extra_archives += " -Wl,-force_load,{tree}/build/adreno740-accelerator/libAdreno740Accelerator.late.a"
     if not opts.gop_display and "libGopFramebuffer.late.a" not in extra_archives:
         extra_archives += " -Wl,-force_load,{tree}/build/gop-framebuffer/libGopFramebuffer.late.a"
+    if opts.direct_ufs and config.get("XNU_QVANISE_PMGR"):
+        # build-xnu-4k-baseline.sh hardcodes the upstream legacy PMGR archive path;
+        # link the board's qvanise PMGR archive explicitly.
+        pmgr_archive = "{tree}/build/qvanise-platform-power/libQvanisePlatformPower.a"
+        if pmgr_archive not in extra_archives:
+            extra_archives += " -Wl,-force_load," + pmgr_archive
     text += "CONFIG_XNU_EXTRA_LD_ARCHIVES=" + json.dumps(extra_archives) + "\n"
     text += "CONFIG_XNU_OWNER_DATA_VOLUME_UUID=" + json.dumps(seed_record["volume_uuid"]) + "\n"
     ctx.config_path.write_text(text)

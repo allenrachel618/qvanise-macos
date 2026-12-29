@@ -515,6 +515,15 @@ payload_script = (scripts_dir / "build_pad_storage_payload.py").read_text()
 check('(b"darwinboot-memory-size", owned_window, high - upper_start)' in payload_script,
       "direct_adt matches darwinboot-memory-size against owned_memory_size before replacement")
 
+storage_kernel_script = (scripts_dir / "build_pad_storage_kernel.py").read_text()
+pmgr_build_script = (scripts_dir / "build_pad_pmgr.py").read_text()
+check('extra_flags += " -DXNU_QVANISE_PMGR=1"' in storage_kernel_script
+      and 'libQvanisePlatformPower.a' in storage_kernel_script,
+      "storage kernel config links qvanise PMGR archive and defines XNU_QVANISE_PMGR")
+check('replace(legacy_macro, "XNU_QVANISE_PMGR")' in pmgr_build_script
+      and "bsd_init.o" in pmgr_build_script,
+      "PMGR builder rewires bsd_init.c to qvanise_pmgr_run and invalidates bsd_init.o")
+
 check("HIDDriverKit/IOHIDDevice.h" in workflow_text
       and "xcrun --sdk macosx --show-sdk-path" in workflow_text
       and "MacOSX27.2.sdk" in workflow_text,
