@@ -23,6 +23,11 @@ python3 scripts/prepare_qvanise_ufs_gpt.py --output logs/qvanise_ufs_gpt_plan.js
 python3 scripts/build_pad_kernel_support.py --check >/dev/null
 python3 scripts/build_qvanise_kernel.py --dry-run >/dev/null
 python3 scripts/verify_ci_preflight.py
+# The runner checks out the private UniXNU mirror; ensure its build scripts match
+# the local working tree modifications (only checkable where the local token exists).
+if [ -f /mnt/c/Users/10170/Desktop/ipados27/macos-qvanise/private/gh-token.txt ]; then
+  python3 scripts/push_unixnu_script_sync.py --check
+fi
 # Simulate CI's restored donor files to catch naming-gate regressions on them.
 python3 - <<'PY'
 import shutil, subprocess, tarfile
