@@ -65,6 +65,10 @@ early_security_init = "com.apple.driver.AppleMobileFileIntegrity=REPLACE_WITH_QV
 # Direct UFS + one-time 82 GiB APFS Data partition; no Data RAM seed, no data-reset=1.
 url = "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw"
 build = "26C62"
+# Original 26C62 k114cap KernelCache (kernelcache.release.mac17j), decompressed sha256:
+# BuildManifest sha384 verified + LZFSE decode; equals the pin of scripts/abi-26C62/*.json and
+# the archive-10..12 ABI builders. [kernel.prelink] is the qvanise-built kernel, not this one.
+kernelcache_sha256 = "7e467fe71f477b9ccdb9aa6381f0531cf604d407d7df9cbdf69d4e95937b109e"
 
 [root]
 # Verified 2026-12-29: all 6 pins match the 26C62 mainline IPSW baseline (caihong-base/board.toml [root]); injected into the kernel by unixnu/kernel.py.

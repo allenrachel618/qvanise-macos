@@ -164,6 +164,52 @@ else:
         for i, old in enumerate(anchors.get(key, {}), 1):
             check(src.count(old) <= 1, f"{filename} exact-match anchor #{i} ambiguous")
 
+# Signed root-policy headers shipped in the device repository (copied into
+# tree/scripts/policies by unixnu/tree.py) must cover all three 26C62 windows
+# and match the [root] pins; archive-09 reads them when no local verified-root exists.
+build_id = str(board["ipsw"]["build"])
+shipped = sorted((scripts_dir / "policies").glob(f"*{build_id}")) if (scripts_dir / "policies").is_dir() else []
+check(len(shipped) == 1, f"exactly one shipped policy dir *{build_id}", str([p.name for p in shipped]))
+if len(shipped) == 1:
+    root = board["root"]
+    anchors = set()
+    for window, key in (("OS", "os"), ("SystemOS", "systemos"), ("App", "app")):
+        wdir = shipped[0] / window
+        pin, uuid = root[key + "_image_sha256"], root[key + "_volume_uuid"]
+        header_path, key_path, record_path = (
+            wdir / "manifest.header.bin", wdir / "trusted-key.bin", wdir / "verification.json")
+        header = header_path.read_bytes() if header_path.is_file() else b""
+        anchor = key_path.read_bytes() if key_path.is_file() else b""
+        record = {}
+        if record_path.is_file():
+            try:
+                record = __import__("json").loads(record_path.read_text())
+            except ValueError:
+                record = {}
+        check(len(header) == 544 and header[56:88].hex() == pin, f"policy {window} header matches pin")
+        check(len(anchor) == 395, f"policy {window} trusted key is 395 bytes")
+        check(record.get("real_c_signature_and_block_verification") is True
+              and record.get("image_sha256") == pin
+              and record.get("volume_uuid") == uuid.upper()
+              and record.get("trusted_key_sha256") == __import__("hashlib").sha256(anchor).hexdigest(),
+              f"policy {window} verification record matches pin and anchor")
+        anchors.add(anchor)
+    check(len(anchors) == 1 and len(next(iter(anchors))) == 395,
+          "shipped policies share one owner anchor")
+
+# Original 26C62 kernelcache restored from the IPSW for the ABI archive builders.
+kernelcache_pin = board.get("ipsw", {}).get("kernelcache_sha256", "")
+check(len(kernelcache_pin) == 64, "board.toml [ipsw] kernelcache_sha256 pin")
+for fixture in sorted((scripts_dir / "abi-26C62").glob("*.json")):
+    check(kernelcache_pin in fixture.read_text(), f"ABI fixture {fixture.name} pins the original kernelcache")
+for builder in ("build_pad_pmgr.py", "build_pad_watchdog.py"):
+    check(kernelcache_pin in (scripts_dir / builder).read_text(), f"{builder} pins the original kernelcache")
+check((scripts_dir / "prepare_qvanise_kernelcache.py").is_file(), "kernelcache restore script present")
+check("prepare_qvanise_kernelcache.py" in (scripts_dir / "build_qvanise_kernel.py").read_text(),
+      "build_qvanise_kernel.py restores the original kernelcache")
+check("str(tree / \"scripts/build_pad_kernel_support.py\")" in (scripts_dir / "build_qvanise_kernel.py").read_text(),
+      "support builder runs from the assembled tree")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)

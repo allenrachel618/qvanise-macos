@@ -18,6 +18,7 @@ UNIXNU = Path(os.environ.get("UNIXNU_ROOT", (ROOT / "../../UniXNU").resolve()))
 def commands():
     return [
         [sys.executable, str(ROOT / "scripts/qvanise_build_preflight.py")],
+        [sys.executable, str(ROOT / "scripts/prepare_qvanise_kernelcache.py")],
         [str(UNIXNU / "unixnu"), "defconfig", "qvanise_macos_defconfig"],
         [str(UNIXNU / "unixnu"), "build", "kernel"],
         [sys.executable, str(ROOT / "scripts/build_pad_kernel_support.py")],
@@ -55,6 +56,11 @@ def main():
         raise SystemExit("host-only local.toml with [upstream_bridge] is required for real builds")
     env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1", UNIXNU_DEVICE=str(ROOT))
     tree = UNIXNU / "out" / "qvanise" / "macos-27.3-26C5035r" / "qvanise_macos" / "tree"
+    # The compile records are produced inside the assembled tree by the first
+    # kernel pass; run the support builder from the tree copy so root is the tree.
+    steps = [[sys.executable, str(tree / "scripts/build_pad_kernel_support.py")]
+             if list(step) == [sys.executable, str(ROOT / "scripts/build_pad_kernel_support.py")] else step
+             for step in steps]
     obj_dir = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
     framework = tree / ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A"
     bootstrap_pass_used = False

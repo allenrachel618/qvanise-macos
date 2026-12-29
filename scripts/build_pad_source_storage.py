@@ -724,6 +724,10 @@ module = types.ModuleType("pad_source_storage_builder")
 module.__file__ = str(path)
 exec(compile(source, str(path), "exec"), module.__dict__)
 policy_build = os.environ.get("UNIXNU_IPSW_BUILD", "26C5035r")
-sys.argv = [str(path), "--tree", str(tree), "--device", str(view),
-            "--policy-dir", str(tree / f"build/verified-root-{policy_build}")]
+sys.argv = [str(path), "--tree", str(tree), "--device", str(view)]
+policy_dir = tree / f"build/verified-root-{policy_build}"
+if policy_dir.is_dir():
+    sys.argv += ["--policy-dir", str(policy_dir)]
+# Else: a clean CI runner has no local verified-root install; upstream falls
+# back to the signed policy headers shipped under tree/scripts/policies/*<build>.
 module.main()

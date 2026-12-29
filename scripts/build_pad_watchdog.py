@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 
@@ -112,7 +113,20 @@ static_assert(sizeof(IOWatchdog) == 0xf8, "Original macOS IOWatchdog storage");
         subprocess.run(["xcrun", "clang", "-target", "arm64e-apple-ios27.0", "-c",
                         assembly, "-o", output / f"{name}.o"], check=True)
     late = output / "PadWatchdog.late.o"
-    subprocess.run(["llvm-objcopy", "--remove-section=__DATA,__mod_init_func",
+    objcopy = shutil.which("llvm-objcopy")
+    if not objcopy:
+        for directory in (Path("/opt/homebrew/opt/llvm/bin"), Path("/usr/local/opt/llvm/bin"),
+                          Path("/usr/lib/llvm-21/bin")):
+            candidate = directory / "llvm-objcopy"
+            if candidate.is_file():
+                objcopy = str(candidate)
+                break
+    if not objcopy:
+        found = subprocess.run(["xcrun", "-f", "llvm-objcopy"], capture_output=True, text=True)
+        objcopy = found.stdout.strip() if found.returncode == 0 else None
+    if not objcopy:
+        raise SystemExit("llvm-objcopy not found (macOS: brew install llvm)")
+    subprocess.run([objcopy, "--remove-section=__DATA,__mod_init_func",
                     "--globalize-symbol=__GLOBAL__sub_I_PadWatchdog.cpp", obj, late], check=True)
     archive = output / "libPadWatchdog.a"
     subprocess.run(["xcrun", "ar", "rcs", archive, late, output / "bindings.o",
