@@ -11,7 +11,7 @@
 | 项目 | 状态 |
 | --- | --- |
 | Stage 1 离线自检（`scripts/verify_qvanise_stage1.py`） | 通过 |
-| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 153 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
+| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 199 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
 | 16 KiB 编译期常数审计 | 通过（`[arch] page_size = 16384`；`-DXNU_ARM64_16K_PAGES=1`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`） |
 | 26C62 root policies | 已从 26C62 IPSW 生成并校验 OS / SystemOS / App 三个窗口（`scripts/policies/macos-27.3-26C62/`） |
 | macOS runner 内核构建（`qvanise-macos-stage1.yml`） | 编译与链接已通过：12 个归档与最终链接在 run `52491052036` 全部成功；`prelink` 阶段尚未在 runner 上跑通（后续 run `52494483038` 因 GitHub Actions 额度用尽未分配到 runner，未进入任何步骤） |
@@ -38,17 +38,18 @@
 ## 已实现内容（Stage 1）
 
 - **板级配置 `board.toml`**：组件列表 `ArmDTPlatform`、`ArmCpu`、`SoftwareAES`、`AppleKeyStoreState`、`XnuPrelink`、`DarwinBoot`、`ShengUfs`、`RamBlock`、`QcomGeniSpi`、`GopFramebuffer`、`VerifiedRoot`；`[kernel] archives` 列出 12 个归档构建步骤（含 `build_pad_armcpu.py` 替代上游 `component:ArmCpu`）；`[kernel] patch_series` 包含 `arch` / `soc-series` / `os` / `device:patches/xnu/series` / `device:patches/xnu/edge-series`；`[payload] kernel_args` 为 75 项（`scripts/qvanise_kernel_args.py` 生成，`verify_qvanise_stage1.py` 校验一致）；`[root]` 6 项卷哈希 pin 与 26C62 一致。
-- **内核配置**：`configs/qvanise_macos_defconfig`（原生 16 KiB 页、直连 UFS `-DXNU_PAD_DIRECT_UFS=1`、`CONFIG_XNU_SOURCE_STORAGE_TABLES="userdata"`、`CONFIG_XNU_NATIVE_RAM_BLOCK=n`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`、`CONFIG_XNU_CRYPTO_BOOTSTRAP="source"`；Stage 1 的外设总开关保持 `n`）。
+- **内核配置**：`configs/qvanise_macos_defconfig`（板级选择器 `-DXNU_BOARD_QVANISE=1`、原生 16 KiB 页、直连 UFS `-DXNU_PAD_DIRECT_UFS=1`、`CONFIG_XNU_SOURCE_STORAGE_TABLES="userdata"`、`CONFIG_XNU_NATIVE_RAM_BLOCK=n`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`、`CONFIG_XNU_CRYPTO_BOOTSTRAP="source"`；Stage 1 的外设总开关保持 `n`）。
 - **内核构建入口 `scripts/build_qvanise_kernel.py`**（仅 macOS runner；`--dry-run` 可离线检查）：预检 `qvanise_build_preflight.py` → `prepare_qvanise_kernelcache.py`（按需 HTTP Range 读取 26C62 IPSW 的 `kernelcache.release.mac17j`，BuildManifest sha384 + sha256 校验后解压）→ `unixnu defconfig` / `unixnu build kernel` → 依次执行 `[kernel] archives` 中的板级归档构建器。
 - **板级归档与直连 UFS 适配**：
   - `scripts/build_pad_source_storage.py`：把上游存储源组合改写为 qvanise 直连 UFS 组合（存储源位于 `package/SourceStorage.cpp`、`SourceRootPolicies.cpp`、`SourceRootBinding.cpp`、`KernelSupport.c`、`DirectUfsData.inc`、`PadUfsMcq.inc`、`PadUfsIce.inc`、`PadDpuTables.inc`、`PadUfsSmmu.h`、`PadGunyahWatchdog.h`、`PadUfsBootTrace.inc` 等；对上游 `ShengUfs@31f953f` 已自带的 DPU writeback / poison latch 不再重复注入旧版覆盖层）。
   - `scripts/build_pad_armcpu.py` + `patches/armcpu/qvanise-spi-ipi-routes.patch`：qvanise 命名的 SPI/IPI 路由与深度睡眠 overlay（在 `ArmCpu@3c8744f` 上干净应用；它引入的 `qvanise_sleep_*` / `bcast_sleep_*` 符号在 Stage 1 由 `KernelSupport.c` 弱回退占位）。
   - 其余归档构建器：`scripts/build_pad_kernel_support.py`、`build_pad_pmgr.py`、`build_pad_watchdog.py`、`build_pad_display.py`、`build_pad_armdtplatform.py` 等，产物按 `board.toml` 的归档顺序链接进内核。
   - `package/KernelSupport.c`：Stage 1 的板级内核支持；其中以 `QVANISE_STAGE1_WEAK` 属性给出约 160 个占位弱符号，供尚未编译的 Stage-2 外设代码与 owner-root 门使用，**只保证 Stage-1 内核可链接，不代表对应功能可用**。
+- **板级 XNU 补丁实际生效**：`device:patches/xnu/series` 与 `edge-series` 里的板级补丁代码由 `-DXNU_BOARD_QVANISE=1` 门控（`patches/xnu/qvanise-native-16k.patch` 将其转发进汇编 SFLAGS_GEN），该选择器已在 defconfig 中启用；`scripts/prelink_pad_kernel.py` 会校验内核编译记录中存在同一选择器。
 - **26C62 root policies**：`scripts/policies/macos-27.3-26C62/{OS,SystemOS,App}/`（`manifest.header.bin` 544 B、`trusted-key.bin` 395 B、`verification.json`），由真实 26C62 IPSW 生成并经 C provider 校验，与 `[root]` 的 6 项 pin 一致。
 - **ABI 夹具**：`scripts/abi-26C62/*.json` 均锁定原厂 kernelcache SHA-256，供归档构建器做 ABI 校验。
 - **预链接工具**：`scripts/prelink_pad_kernel.py` 与 `tools/xnuprelink/`，用于在 runner 上完成 prelink 并生成包含真实 hash 的 `kernel.json` / 预链接报告。
-- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（153 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
+- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（199 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
 - **CI workflow**：`.github/workflows/qvanise-macos-stage1.yml`（`workflow_dispatch` 手动触发，`runs-on: macos-26`，超时 120 分钟）：恢复私密输入与 donor 源码 → 离线门禁 → 16 KiB 直连 UFS 内核构建 → 可选 Data 镜像 / payload → 打印预链接报告路径 → 仅上传文本日志与 JSON 元数据。
 
 ## 尚未实现 / 明确限制

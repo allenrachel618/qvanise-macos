@@ -316,6 +316,28 @@ check(prelink.get("kernelcache_sha256") == board["ipsw"].get("kernelcache_sha256
 check(re.fullmatch(r"com\.apple\.driver\.AppleMobileFileIntegrity=0x[0-9a-f]+",
                    prelink.get("early_security_init", "")) is not None,
       "board.toml [kernel.prelink] pins the original AMFI early security initializer")
+defconfig_text = (DEVICE / "configs/qvanise_macos_defconfig").read_text()
+extra_cflags_match = re.search(r'CONFIG_XNU_EXTRA_CFLAGS="([^"]*)"', defconfig_text)
+extra_cflags = extra_cflags_match.group(1).split() if extra_cflags_match else []
+check("-DXNU_BOARD_QVANISE=1" in extra_cflags,
+      "defconfig passes the XNU_BOARD_QVANISE=1 board selector")
+check("-DXNU_ARM64_16K_PAGES=1" in extra_cflags and "-DXNU_PAD_DIRECT_UFS=1" in extra_cflags,
+      "defconfig keeps the 16 KiB and direct-UFS selectors")
+native_16k = (DEVICE / "patches/xnu/qvanise-native-16k.patch").read_text()
+check("$(filter -DXNU_BOARD_QVANISE=1,$(CFLAGS_EXTRA))" in native_16k,
+      "qvanise-native-16k.patch forwards the board selector into SFLAGS_GEN")
+prelink_text = (DEVICE / "scripts/prelink_pad_kernel.py").read_text()
+check('"XNU_BOARD_QVANISE=1" not in board_defines' in prelink_text,
+      "prelink guard verifies the same board selector as the defconfig")
+for series_name in ("series", "edge-series"):
+    series_path = DEVICE / "patches/xnu" / series_name
+    listed = [line.strip() for line in series_path.read_text().splitlines()
+              if line.strip() and not line.startswith("#")]
+    check(bool(listed), f"patches/xnu/{series_name} lists board patches")
+    for patch_name in listed:
+        check((DEVICE / "patches/xnu" / patch_name).is_file(),
+              f"patches/xnu/{patch_name} present")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)
