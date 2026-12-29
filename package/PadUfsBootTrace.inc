@@ -61,8 +61,10 @@ extern "C" void __attribute__((noreturn)) armcpu_emergency_reset(uint32_t eoiInt
 static uint64_t padWatchdogArmDeadline = 0;
 static uint32_t padWatchdogGpuStallTicks = 0;
 static uint32_t padWatchdogGpuLockTicks = 0;
+#if defined(XNU_PAD_A750_GRAPHICS)
 static uint32_t padWatchdogGpuLastDone = 0;
 static uint32_t padWatchdogGpuLastSub = 0;
+#endif
 extern "C" volatile uint64_t qvanise_dpu_stuck_since_cnt __attribute__((weak_import));
 extern "C" volatile uint32_t qvanise_dpu_unrecovered_fail __attribute__((weak_import));
 extern "C" bool qvanise_gop_asleep(void) __attribute__((weak_import));
@@ -598,10 +600,14 @@ struct PadBootFrameChunk {
 static_assert(sizeof(PadBootFrameChunk) == 4096, "QVANISE scanout chunk must fit one UFS sector");
 
 static PadBootTraceSample padPanicSample;
+#if defined(XNU_PAD_A750_GRAPHICS)
 static PadBootTraceSample padGpuHangSample;
+#endif
 static uint64_t padTraceToken;
 static unsigned padPanicStarted;
+#if defined(XNU_PAD_A750_GRAPHICS)
 static unsigned padGpuHangTraceCount;
+#endif
 static unsigned padWatchdogRefreshes;
 static bool padDesktopKeepalive;
 static uint64_t padOutsideEligibleBytes;

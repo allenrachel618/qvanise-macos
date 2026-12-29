@@ -165,6 +165,9 @@ else:
         src = (feed / filename).read_text()
         for i, old in enumerate(anchors.get(key, {}), 1):
             check(src.count(old) <= 1, f"{filename} exact-match anchor #{i} ambiguous")
+    feed_ufs = (feed / "NativeUfs.cpp").read_text()
+    check("native_ufs_dpu_writeback" in feed_ufs and "gPoisonLatched" in feed_ufs,
+          "pinned ShengUfs feed carries the DPU writeback and the poison latch")
 
 # Signed root-policy headers shipped in the device repository (copied into
 # tree/scripts/policies by unixnu/tree.py) must cover all three 26C62 windows
@@ -228,6 +231,24 @@ check("ufs_old = \"device / 'drivers/ShengUfs/NativeUfs.cpp'\"" in storage_build
       "storage builder rewrites the UFS driver path into the qvanise view")
 check('entry, "               device_source(\'SourceRootBinding.cpp\'),")' in storage_builder,
       "storage builder drops the isolated-root and reset sources from the composition")
+check("upstream_dpu = \"native_ufs_dpu_writeback\" in driver_source" in storage_builder
+      and "if name == \"PadDpuWbMap.inc\" and upstream_dpu:" in storage_builder,
+      "storage builder skips the legacy DPU writeback overlay on the upstream driver")
+check("gPoisonLatched" in storage_builder and "gPadPoisonCaptured" in storage_builder,
+      "storage builder retires the legacy poison snapshot print on the upstream latch")
+check("-Wno-deprecated-volatile" in storage_builder
+      and "-Wno-missing-designated-field-initializers" in storage_builder
+      and "-Wno-unused-but-set-global" in storage_builder,
+      "storage builder silences the clang 24 upstream diagnostics")
+direct_data = (DEVICE / "package/DirectUfsData.inc").read_text()
+check(direct_data.count("if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured") == 1
+      and (DEVICE / "package/PadDpuWbMap.inc").is_file(),
+      "legacy DPU and poison overlays are present for the old-driver path")
+boot_trace_text = (DEVICE / "package/PadUfsBootTrace.inc").read_text()
+check("#if defined(XNU_PAD_A750_GRAPHICS)\nstatic uint32_t padWatchdogGpuLastDone = 0;" in boot_trace_text
+      and "#if defined(XNU_PAD_A750_GRAPHICS)\nstatic PadBootTraceSample padGpuHangSample;" in boot_trace_text
+      and "#if defined(XNU_PAD_A750_GRAPHICS)\nstatic unsigned padGpuHangTraceCount;" in boot_trace_text,
+      "boot trace guards the graphics-only counters")
 for name in ("SourceStorage.cpp", "SourceRootPolicies.cpp", "SourceRootBinding.cpp"):
     check((DEVICE / "package" / name).is_file(), f"package/{name} present for the storage composition")
 upstream_storage = UNIXNU / "scripts/build-sheng-source-storage.py"

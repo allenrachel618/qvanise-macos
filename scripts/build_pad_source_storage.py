@@ -572,14 +572,33 @@ if direct_ufs:
             print(f"upstream-equivalent: {old.splitlines()[0][:80]}")
             continue
         raise SystemExit(f"Review the changed UFS block adapter at {old}")
-    additions = [device / "package" / name for name in
-                 ("PadDpuWbMap.inc", "PadUfsMcq.inc", "PadUfsIce.inc", "DirectUfsData.inc", "PadA750ClockObserve.inc", "PadA750SmmuObserve.inc",
-                  "PadA750GmuClocks.inc", "PadA750GmuDma.inc", "PadA750GmuFirmware.inc",
-                  "PadA750GpuDma.inc", "PadA750Scm.inc", "PadA750Cp.inc", "PadA750Zap.inc", "PadA750Bo.inc",
-                  "PadA750ClientVm.inc", "PadA750Graphics.inc",
-                  "PadA750HfiStartup.inc",
-                  "PadA750RpmhObserve.inc", "PadUfsBootTrace.inc")]
-    driver.write_text("\n".join([driver_source, *(path.read_text() for path in additions)]))
+    # ShengUfs@31f953f already owns the DPU writeback slot, the scanout leaf audit
+    # and the first-poison latch inside recordTransport. The legacy qvanise
+    # overlays (PadDpuWbMap.inc and the poison snapshot print) only fit the older
+    # driver that lacked them.
+    upstream_dpu = "native_ufs_dpu_writeback" in driver_source
+    if upstream_dpu and "gPoisonLatched" not in driver_source:
+        raise SystemExit("Review the upstream UFS poison latch without a snapshot source")
+    texts = []
+    for name in ("PadDpuWbMap.inc", "PadUfsMcq.inc", "PadUfsIce.inc", "DirectUfsData.inc", "PadA750ClockObserve.inc", "PadA750SmmuObserve.inc",
+                 "PadA750GmuClocks.inc", "PadA750GmuDma.inc", "PadA750GmuFirmware.inc",
+                 "PadA750GpuDma.inc", "PadA750Scm.inc", "PadA750Cp.inc", "PadA750Zap.inc", "PadA750Bo.inc",
+                 "PadA750ClientVm.inc", "PadA750Graphics.inc",
+                 "PadA750HfiStartup.inc",
+                 "PadA750RpmhObserve.inc", "PadUfsBootTrace.inc"):
+        if name == "PadDpuWbMap.inc" and upstream_dpu:
+            continue
+        text = (device / "package" / name).read_text()
+        if name == "DirectUfsData.inc" and upstream_dpu:
+            # recordTransport already latches the first poisoning snapshot into
+            # gRootDiagnostic; there is no gPadPoisonSnap in the upstream driver.
+            start = text.index("  if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured")
+            end = text.index("\n  }\n", start) + len("\n  }\n")
+            text = text[:start] + text[end:]
+            if "gPadPoisonCaptured" in text or "gPadPoisonSnap" in text:
+                raise SystemExit("Review the poison snapshot block in DirectUfsData.inc")
+        texts.append(text)
+    driver.write_text("\n".join([driver_source, *texts]))
 for link, target in ((view / "package", device / "package"),
                      (view / "drivers/QvaniseUfs", ufs_source)):
     if link.is_symlink() and link.resolve() == target.resolve():
@@ -601,6 +620,10 @@ if direct_ufs:
     if source.count(old) != 1:
         raise SystemExit("Review the changed source storage compiler flags")
     flags = ["-DXNU_PAD_DIRECT_UFS=1", "-I", str(geni_spi), "-I", str(device / "package"), "-I", str(device / "sources/ShengNovatekTouch")]
+    # NativeUfs compiles with XNU's -Wall -Wextra -Werror; quiet the three
+    # diagnostics the upstream sources trigger under clang 24.
+    flags += ["-Wno-missing-designated-field-initializers", "-Wno-unused-but-set-global",
+              "-Wno-deprecated-volatile"]
     if wifi_stack:
         sys.path.insert(0, str(device / "scripts"))
         from compose_pad_wifi import compose
