@@ -226,6 +226,10 @@ check("setdefault(\"UNIXNU_XNU_ARCH\", \"arm64e\")" in support_builder
       and "setdefault(\"UNIXNU_IOS_VERSION\", \"27.0\")" in support_builder,
       "build_pad_kernel_support.py defaults the arm64e iOS 27 audit target")
 storage_builder = (scripts_dir / "build_pad_source_storage.py").read_text()
+# The signed root policies ship as scripts/policies/macos-27.3-<build>; a default
+# naming another build silently falls back to the wrong policy headers.
+check('os.environ.get("UNIXNU_IPSW_BUILD", "26C62")' in storage_builder,
+      "storage builder defaults the root-policy build to the pinned 26C62 baseline")
 kernel_support = (DEVICE / "kits/qvanise/KernelSupport.c").read_text()
 check("ufs_old = \"device / 'drivers/ShengUfs/NativeUfs.cpp'\"" in storage_builder
       and "ufs_source / 'NativeUfs.cpp'" in storage_builder,

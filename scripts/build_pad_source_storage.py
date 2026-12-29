@@ -772,7 +772,7 @@ elif source.count(qvanise_out) != 1:
 module = types.ModuleType("pad_source_storage_builder")
 module.__file__ = str(path)
 exec(compile(source, str(path), "exec"), module.__dict__)
-policy_build = os.environ.get("UNIXNU_IPSW_BUILD", "26C5035r")
+policy_build = os.environ.get("UNIXNU_IPSW_BUILD", "26C62")
 sys.argv = [str(path), "--tree", str(tree), "--device", str(view)]
 policy_dir = tree / f"build/verified-root-{policy_build}"
 if policy_dir.is_dir():
