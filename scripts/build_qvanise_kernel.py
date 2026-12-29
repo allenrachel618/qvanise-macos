@@ -53,7 +53,7 @@ def main():
         raise SystemExit("UniXNU CLI not found at " + str(UNIXNU / "unixnu"))
     if not (ROOT / "local.toml").is_file():
         raise SystemExit("host-only local.toml with [upstream_bridge] is required for real builds")
-    env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1")
+    env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1", UNIXNU_DEVICE=str(ROOT))
     for step in steps:
         subprocess.run([str(x) for x in step], cwd=ROOT, env=env, check=True)
     print("qvanise 16 KiB direct-UFS kernel linked; compute prelink hashes next.")
