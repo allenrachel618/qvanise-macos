@@ -37,12 +37,12 @@ index 943bcbf..d22a19d 100644
 +static uint64_t gSleepDeepStart = 0;
 +static uint64_t gSleepDeepEntry, gSleepDeepDeadline, gLastFilter;
 +static uint32_t gDeepFiltered;
-+extern "C" bool qvanise_sleep_can_collapse (void) __attribute__((weak_import));
-+extern "C" bool qvanise_sleep_can_wait (void) __attribute__((weak_import));
++extern "C" bool qvanise_sleep_can_collapse (void);
++extern "C" bool qvanise_sleep_can_wait (void);
 +static const struct armcpu_sleep_board *gSleepDeepBoard = nullptr;
-+extern "C" uint32_t qvanise_bcast_sleep_irq (void) __attribute__((weak_import));
-+extern "C" bool qvanise_bcast_sleep_arm (uint64_t delayTicks) __attribute__((weak_import));
-+extern "C" void qvanise_bcast_sleep_disarm (void) __attribute__((weak_import));
++extern "C" uint32_t qvanise_bcast_sleep_irq (void);
++extern "C" bool qvanise_bcast_sleep_arm (uint64_t delayTicks);
++extern "C" void qvanise_bcast_sleep_disarm (void);
 +static void cleanToMemory (const void *start, size_t length);
 +static uintptr_t gCoreRedist[8] = {};
 +static uint64_t gCoreAff[8] = {};
@@ -200,7 +200,7 @@ index 943bcbf..d22a19d 100644
 +      const bool timed = now >= gSleepDeepDeadline;
 +      const uint64_t until = timed ? 0 : gSleepDeepDeadline - now;
 +      if (!accepted && !timed && filtered && ++gDeepFiltered < 8 &&
-+          &qvanise_bcast_sleep_arm && qvanise_bcast_sleep_arm (until < 15 * gCounterHz ? until : 15 * gCounterHz)) {
++          qvanise_bcast_sleep_arm (until < 15 * gCounterHz ? until : 15 * gCounterHz)) {
 +        if (counter () - gLastFilter > gCounterHz) gDeepFiltered = 0;
 +        gLastFilter = counter ();
 +        st.spurious = st.spurious + 1;
@@ -211,7 +211,7 @@ index 943bcbf..d22a19d 100644
 +        __atomic_store_n (&gSleepInDeepWait, 0U, __ATOMIC_RELEASE);
 +        armcpu_deep_sleep_last_rc = static_cast<int32_t> (rc);
 +      }
-+      if (&qvanise_bcast_sleep_disarm) { qvanise_bcast_sleep_disarm (); }
++      qvanise_bcast_sleep_disarm ();
 +      if (b != nullptr && b->restore != nullptr) { b->restore (); }
 +      if (gDist != 0) {
 +        for (unsigned w = 1; w < gSleepSavedWords; ++w) { write32 (gDist, 0x180 + 4 * w, 0xffffffffU); }
@@ -308,7 +308,7 @@ index 943bcbf..d22a19d 100644
    armcpu_sleep_keep (saved, board != nullptr ? board->wake_spis : nullptr, board != nullptr ? board->wake_spi_count : 0, keep);
 +  // These sources are polled by the awake board drivers, so their GIC
 +  // enables need not have been set. Restore the original mask on exit.
-+  if (board && &qvanise_sleep_can_wait) {
++  if (board) {
 +    for (uint32_t i = 0; i < board->wake_spi_count; ++i) {
 +      const uint32_t id = board->wake_spis[i];
 +      if (id < 32 || id / 32 >= words) continue;
@@ -325,19 +325,19 @@ index 943bcbf..d22a19d 100644
    __asm__ volatile ("msr icc_igrpen1_el1, %0\n\tdsb sy\n\tisb" :: "r" (value) : "memory");
    st.phase = 3;
 +  // A failed client or incomplete TCS plan vetoes both PSCI and WFI.
-+  const bool abortSleep = !&qvanise_sleep_can_wait || !qvanise_sleep_can_wait ();
++  const bool abortSleep = !qvanise_sleep_can_wait ();
 +  deepState = 0; // only the board path below has the cold-resume filter
-+  if (gDeepSleepEnabled && !abortSleep && &qvanise_sleep_can_collapse && qvanise_sleep_can_collapse ()) {
++  if (gDeepSleepEnabled && !abortSleep && qvanise_sleep_can_collapse ()) {
 +    for (unsigned w = 0; w < ARMCPU_SLEEP_SPI_WORDS; ++w) { gSleepSavedGicd[w] = saved[w]; }
 +    gSleepSavedWords = words;
 +    gSleepDeepStart = start;
 +    gSleepDeepBoard = board;
 +    // A short independent backstop makes a lost RTC edge a system wake
 +    // before the watchdog bite. Refresh it on each filtered cold return.
-+    const uint32_t irq = &qvanise_bcast_sleep_irq ? qvanise_bcast_sleep_irq () : 0;
++    const uint32_t irq = qvanise_bcast_sleep_irq ();
 +    const uint64_t now = counter ();
 +    const uint64_t until = wakeAt > now ? wakeAt - now : 0;
-+    if ((irq == 38 || irq == 40) && until && &qvanise_bcast_sleep_arm &&
++    if ((irq == 38 || irq == 40) && until &&
 +        qvanise_bcast_sleep_arm (until < 15 * gCounterHz ? until : 15 * gCounterHz)) {
 +      write32 (gDist, 0x100 + 4 * (irq / 32U), 1U << (irq % 32U));
 +      sleepArmTimer (ARMCPU_SLEEP_NEVER);
@@ -354,7 +354,7 @@ index 943bcbf..d22a19d 100644
 +      __atomic_store_n (&gSleepInDeepWait, 0U, __ATOMIC_RELEASE);
 +      __atomic_store_n (&armcpu_deep_sleep_last_rc, static_cast<int32_t> (rc), __ATOMIC_RELAXED);
 +      __atomic_fetch_add (&armcpu_deep_sleep_warm, 1U, __ATOMIC_RELAXED);
-+      if (&qvanise_bcast_sleep_disarm) { qvanise_bcast_sleep_disarm (); }
++      qvanise_bcast_sleep_disarm ();
 +      write32 (gDist, 0x180 + 4 * (irq / 32U), 1U << (irq % 32U));
 +      sleepArmTimer (armcpu_sleep_next (wakeAt, tickAt));
 +    }

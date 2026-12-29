@@ -346,6 +346,27 @@ check("self.describe_chained_imports()" in kc_image,
 check("def describe_chained_imports" in kc_image,
       "pinned prelink kit ships the import diagnostic")
 
+# In-kernel objects must reference the Stage-1 fallbacks without weak_import:
+# ld64 keeps a cross-object weak_import reference as a chained weak-lookup bind,
+# and the pinned prelink kit rejects a native kernel with any import.
+stage1_plain_refs = (
+    "qvanise_sleep_can_collapse", "qvanise_sleep_can_wait", "qvanise_bcast_sleep_irq",
+    "qvanise_bcast_sleep_arm", "qvanise_bcast_sleep_disarm", "qvanise_backlight_report",
+    "qvanise_bluetooth_report", "qvanise_board_clock_report", "qvanise_capture_console_state",
+    "qvanise_capture_scanout", "qvanise_charger_report", "qvanise_display_power_report",
+    "qvanise_framebuffer_mode_report", "qvanise_gop_asleep", "qvanise_pmic_report",
+    "qvanise_power_button_report", "qvanise_wifi_is_up",
+)
+kernel_objects = (("package/PadUfsBootTrace.inc", boot_trace_text),
+                  ("patches/armcpu/qvanise-spi-ipi-routes.patch", armcpu_overlay))
+for name in stage1_plain_refs:
+    for label, text in kernel_objects:
+        weak = [line.strip() for line in text.splitlines() if name in line and "weak_import" in line]
+        check(not weak, f"{label} references {name} without weak_import", str(weak[:1]))
+    check(any(line.strip().startswith("QVANISE_STAGE1_WEAK") and name in line
+              for line in package_kernel_support.splitlines()),
+          f"package KernelSupport keeps the Stage-1 fallback for {name}")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)

@@ -67,7 +67,7 @@ static uint32_t padWatchdogGpuLastSub = 0;
 #endif
 extern "C" volatile uint64_t qvanise_dpu_stuck_since_cnt __attribute__((weak_import));
 extern "C" volatile uint32_t qvanise_dpu_unrecovered_fail __attribute__((weak_import));
-extern "C" bool qvanise_gop_asleep(void) __attribute__((weak_import));
+extern "C" bool qvanise_gop_asleep(void);
 extern "C" PadA750Progress qvanise_gpu_progress __attribute__((weak_import));
 static uint32_t padWatchdogGpuProgress, padWatchdogGpuBusySamples;
 static uint32_t padWatchdogBarkAttached = 0;
@@ -521,11 +521,11 @@ static void padWatchdogBarkIrq(void *)
 extern "C" void qvanise_display_wait_snapshot(bool);
 extern "C" bool qvanise_desktop_processes_running();
 extern "C" unsigned qvanise_copy_display_wait_samples(char *, size_t);
-extern "C" unsigned qvanise_framebuffer_mode_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_display_power_report(char *, size_t) __attribute__((weak_import));
-extern "C" int qvanise_capture_console_state(uint32_t *) __attribute__((weak_import));
+extern "C" unsigned qvanise_framebuffer_mode_report(char *, size_t);
+extern "C" unsigned qvanise_display_power_report(char *, size_t);
+extern "C" int qvanise_capture_console_state(uint32_t *);
 extern "C" uint32_t qvanise_pack_workers[2] __attribute__((weak_import));
-extern "C" bool qvanise_capture_scanout(uint16_t *, size_t, uint16_t, uint16_t *, uint32_t *) __attribute__((weak_import));
+extern "C" bool qvanise_capture_scanout(uint16_t *, size_t, uint16_t, uint16_t *, uint32_t *);
 extern "C" uint32_t qvanise_panel_mode[4] __attribute__((weak_import));
 extern "C" uint32_t qvanise_flip_stats[5] __attribute__((weak_import));
 extern "C" uint32_t qvanise_gpu_fence_wakeups[2] __attribute__((weak_import));
@@ -1135,12 +1135,12 @@ extern "C" unsigned qvanise_touch_report(char *, size_t, bool);
 extern "C" void qvanise_iris33_start(uintptr_t);
 extern "C" unsigned qvanise_iris33_report(char *, size_t);
 #endif
-extern "C" unsigned qvanise_board_clock_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_bluetooth_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_backlight_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_pmic_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_charger_report(char *, size_t) __attribute__((weak_import));
-extern "C" unsigned qvanise_power_button_report(char *, size_t) __attribute__((weak_import));
+extern "C" unsigned qvanise_board_clock_report(char *, size_t);
+extern "C" unsigned qvanise_bluetooth_report(char *, size_t);
+extern "C" unsigned qvanise_backlight_report(char *, size_t);
+extern "C" unsigned qvanise_pmic_report(char *, size_t);
+extern "C" unsigned qvanise_charger_report(char *, size_t);
+extern "C" unsigned qvanise_power_button_report(char *, size_t);
 extern "C" void qvanise_touch_start(void);
 
 static uint32_t padFrameWrites, padFrameBlocks, padCapturedFrames;
@@ -1993,7 +1993,7 @@ extern "C" unsigned qvanise_watchdog_report(char *out, size_t cap)
         __atomic_load_n(&qvanise_watchdog_boot_stage, __ATOMIC_RELAXED)));
 }
 
-extern "C" int qvanise_wifi_is_up(void) __attribute__((weak_import));
+extern "C" int qvanise_wifi_is_up(void);
 
 static void padClearQcomDloadCookie()
 {
