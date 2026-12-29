@@ -10,8 +10,11 @@ mkdir -p "$DESK"
 T="$(tr -d '\r\n' < /mnt/c/Users/10170/Desktop/ipados27/macos-qvanise/private/gh-token.txt)"
 export GH_TOKEN="$T"
 MAX_ATTEMPTS=4
-POLLS_PER_ATTEMPT=25   # 25 x 180s = 75 min per attempt
-POLL_INTERVAL=180      # 3 minutes between status checks
+# First 16 min covers GitHub's ~15-minute no-runner platform cancellation
+# window at 30s granularity; afterwards switch to 3-minute polling.
+FAST_POLLS=32       # 32 x 30s = 16 min
+POLLS_PER_ATTEMPT=60 # 16 min fast + 28 x 180s = ~100 min per attempt
+POLL_INTERVAL=180
 
 is_no_runner_cancel() {
   local run_id="$1"
@@ -48,7 +51,11 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
     if [ "$STATUS" != "in_progress" ] && [ "$STATUS" != "queued" ] && [ -n "$STATUS" ]; then
       break
     fi
-    sleep "$POLL_INTERVAL"
+    if [ "$i" -le "$FAST_POLLS" ]; then
+      sleep 30
+    else
+      sleep "$POLL_INTERVAL"
+    fi
   done
   if [ "$CONCLUSION" = "success" ]; then
     echo "RUN_SUCCEEDED=$RUN_ID"

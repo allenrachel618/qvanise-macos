@@ -62,19 +62,27 @@ if git diff --cached --quiet; then
 else
   git commit -m "qvanise macOS 16 KiB direct-UFS Stage 1 (private research)"
 fi
+# Prefer api.github.com tree-diff push (stable even when github.com:443 stalls)
+if python3 "$WORK/scripts/push_via_api.py"; then
+  PUSH_OK=1
+else
+  echo "API push failed; falling back to git transport..."
+  PUSH_OK=0
+fi
 B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
 AUTH_HEADER="AUTHORIZATION: basic $B64"
-PUSH_OK=0
-for attempt in 1 2 3; do
-  if git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
-    PUSH_OK=1
-    break
-  fi
-  echo "push attempt $attempt failed; retrying with HTTP/1.1..."
-done
 if [ "$PUSH_OK" -ne 1 ]; then
-  echo "git push transport unstable; falling back to api.github.com REST push..."
-  python3 "$WORK/scripts/push_via_api.py" || { echo "ERROR: API push failed" >&2; exit 1; }
+  for attempt in 1 2 3; do
+    if git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c http.extraHeader="$AUTH_HEADER" push -u origin main; then
+      PUSH_OK=1
+      break
+    fi
+    echo "push attempt $attempt failed; retrying with HTTP/1.1..."
+  done
+fi
+if [ "$PUSH_OK" -ne 1 ]; then
+  echo "ERROR: push failed via API and git transport" >&2
+  exit 1
 fi
 cd "$WORK"
 git check-ignore -q local.toml && echo "privacy gate: local.toml ignored OK"
