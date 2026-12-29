@@ -152,7 +152,7 @@ jobs:
             --unixnu-root "$GITHUB_WORKSPACE/UniXNU" \
             --system-volume "$QVANISE_SYSTEM_VOLUME" \
             --volume-uuid "$QVANISE_DATA_VOLUME_UUID" \
-            --user "$QVANISE_SEED_USER" --password-stdin <<< "$QVANISE_SEED_PASSWORD"
+            --user "$QVANISE_SEED_USER" --password-stdin --skip-setup --auto-login <<< "$QVANISE_SEED_PASSWORD"
 
       - name: Build payload (macOS runner only)
         if: inputs.build_payload

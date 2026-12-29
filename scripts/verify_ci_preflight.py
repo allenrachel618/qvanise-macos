@@ -382,6 +382,30 @@ check('spec["kernelcache_sha256"]' in report_text,
 check("mapping_complete" in report_text,
       "prelink report fails on unresolved closure references")
 
+
+# The Data-image wrapper must match the upstream seed tool's real interface: it takes
+# the account as JSON on stdin (--user-stdin), has no --password-stdin, and emits a
+# packed seed whose logical size, not the file size, is the 82 GiB check.
+data_wrapper = (DEVICE / "scripts/build_qvanise_data_image.py").read_text()
+check('cmd.append("--password-stdin")' not in data_wrapper,
+      "data wrapper does not pass the nonexistent --password-stdin to the seed tool")
+check('"--user-stdin"' in data_wrapper,
+      "data wrapper hands the account to the seed tool as JSON on stdin")
+check('"--user", args.user' not in data_wrapper,
+      "data wrapper never places the account in the seed tool's argv")
+check("packed_ramdisk.inspect" in data_wrapper,
+      "data wrapper verifies the packed seed it produced")
+check("Data seed logical size" in data_wrapper,
+      "data wrapper checks the seed's logical size")
+check("image.stat().st_size != args.gib << 30" not in data_wrapper,
+      "data wrapper does not demand a raw 82 GiB file from the packed seed")
+check('"--skip-setup", action="store_true"' in data_wrapper,
+      "data wrapper exposes --skip-setup")
+check('"--auto-login", action="store_true"' in data_wrapper,
+      "data wrapper exposes --auto-login")
+check("--skip-setup --auto-login" in workflow_text,
+      "workflow asks the Data seed for skip-setup and auto-login")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)
