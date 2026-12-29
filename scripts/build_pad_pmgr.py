@@ -124,8 +124,11 @@ def main():
     generator = out / "pac-guard-names"
     host_env = dict(os.environ, PATH="/usr/bin:/bin")
     host_env.pop("CCC_OVERRIDE_OPTIONS", None)
-    subprocess.run(["/usr/bin/clang++-21", "-std=c++17", "-O2", "-fuse-ld=/usr/lib/llvm-21/bin/ld.lld",
-                    DEVICE / "tools/PacGuardNames.cpp", "-o", generator], check=True, env=host_env)
+    if sys.platform == "darwin":
+        host_compiler = ["xcrun", "clang++", "-std=c++17", "-O2"]
+    else:
+        host_compiler = ["/usr/bin/clang++-21", "-std=c++17", "-O2", "-fuse-ld=/usr/lib/llvm-21/bin/ld.lld"]
+    subprocess.run([*host_compiler, DEVICE / "tools/PacGuardNames.cpp", "-o", generator], check=True, env=host_env)
     # A retained public symbol spelling need not be the original virtual
     # declaration used for its discriminator. Give typed original methods ABI
     # aliases using the authenticated pointer schemas from their slots.
