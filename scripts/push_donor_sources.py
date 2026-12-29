@@ -34,6 +34,8 @@ FILES = {
     'donor/UniXNU-qvanise/package/QcomSmp2p.h': DONOR / 'package/QcomSmp2p.h',
     'donor/UniXNU-qvanise/package/QcomGlink.c': DONOR / 'package/QcomGlink.c',
     'donor/UniXNU-qvanise/package/QcomGlink.h': DONOR / 'package/QcomGlink.h',
+    'donor/UniXNU-qvanise/package/GeniI2c.c': DONOR / 'package/GeniI2c.c',
+    'donor/UniXNU-qvanise/package/GeniI2c.h': DONOR / 'package/GeniI2c.h',
 }
 
 

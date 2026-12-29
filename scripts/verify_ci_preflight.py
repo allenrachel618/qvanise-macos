@@ -135,6 +135,8 @@ CI_RESTORED = {
     "sources/UniXNU-qvanise/package/QcomGlink.h",
     "sources/UniXNU-qvanise/package/QvaniseGpr.c",
     "sources/UniXNU-qvanise/package/QvaniseGpr.h",
+    "sources/UniXNU-qvanise/package/GeniI2c.c",
+    "sources/UniXNU-qvanise/package/GeniI2c.h",
 }
 # Referenced only behind off-by-default Stage-2 env gates (touch / wifi / iris).
 STAGE2_OPTIONAL_PREFIXES = (
