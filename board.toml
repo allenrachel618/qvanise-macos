@@ -127,6 +127,9 @@ lba_bytes = 4096
 
 [payload]
 tools = true
+# The board's PMGR entry point is qvanise_pmgr_run (package/PadPlatformPower.cpp);
+# upstream payload.py defaults to its own built-in PMGR entry names otherwise.
+pmgr_symbol = "_qvanise_pmgr_run"
 volume = "QVANISEESP"
 size_mib = 1024
 timeout = 3

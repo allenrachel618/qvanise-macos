@@ -1032,9 +1032,10 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
         encoded = old_generate(*args, **kwargs)
         # The DRAM envelope identifies addresses only. DarwinBoot excludes
         # gaps and firmware-owned pages from the upper window and the low runs.
+        owned_window = int(str(ctx.board["payload"]["adt"].get("owned_memory_size", high - upper_start)), 0)
         for name, old, value in ((b"dram-base", initial_base, low),
                                  (b"dram-size", initial_size, high - low),
-                                 (b"darwinboot-memory-size", initial_size, high - upper_start)):
+                                 (b"darwinboot-memory-size", owned_window, high - upper_start)):
             before = struct.pack("<32sIQ", name, 8, old)
             if encoded.count(before) != 1:
                 raise SystemExit(f"Unexpected generated ADT record {name.decode()}")

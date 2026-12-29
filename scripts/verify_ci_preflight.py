@@ -508,6 +508,13 @@ ar_pos = display_build.find('"ar", "rcs", archive, *objects')
 check(opt_gpu_pos != -1 and opt_gpu_append_pos > opt_gpu_pos and ar_pos > opt_gpu_append_pos,
       "optional-gpu.o is appended to libGopFramebuffer.late.a objects before ar rcs")
 
+board_spec = (DEVICE / "board.toml").read_text()
+check('pmgr_symbol = "_qvanise_pmgr_run"' in board_spec,
+      "board.toml [payload] sets pmgr_symbol to the board PMGR entry _qvanise_pmgr_run")
+payload_script = (scripts_dir / "build_pad_storage_payload.py").read_text()
+check('(b"darwinboot-memory-size", owned_window, high - upper_start)' in payload_script,
+      "direct_adt matches darwinboot-memory-size against owned_memory_size before replacement")
+
 check("HIDDriverKit/IOHIDDevice.h" in workflow_text
       and "xcrun --sdk macosx --show-sdk-path" in workflow_text
       and "MacOSX27.2.sdk" in workflow_text,
