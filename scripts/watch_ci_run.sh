@@ -10,7 +10,8 @@ mkdir -p "$DESK"
 T="$(tr -d '\r\n' < /mnt/c/Users/10170/Desktop/ipados27/macos-qvanise/private/gh-token.txt)"
 export GH_TOKEN="$T"
 MAX_ATTEMPTS=4
-POLLS_PER_ATTEMPT=80
+POLLS_PER_ATTEMPT=25   # 25 x 180s = 75 min per attempt
+POLL_INTERVAL=180      # 3 minutes between status checks
 
 is_no_runner_cancel() {
   local run_id="$1"
@@ -47,7 +48,7 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
     if [ "$STATUS" != "in_progress" ] && [ "$STATUS" != "queued" ] && [ -n "$STATUS" ]; then
       break
     fi
-    sleep 30
+    sleep "$POLL_INTERVAL"
   done
   if [ "$CONCLUSION" = "success" ]; then
     echo "RUN_SUCCEEDED=$RUN_ID"
