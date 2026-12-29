@@ -1200,8 +1200,8 @@ bool native_dpu_ubwc_companion_matches(uint64_t anchor_pa, const void *desc, boo
 }
 struct PadUfsStoreRun { uint64_t rel; uint32_t blocks; void *dst; };
 extern int native_ufs_store_read(uint64_t, uint32_t, void *) __attribute__((weak_import));
-int native_ufs_store_readv(const struct PadUfsStoreRun *runs, uint32_t count);
-int native_ufs_store_readv(const struct PadUfsStoreRun *runs, uint32_t count) {
+__attribute__((weak)) int native_ufs_store_readv(const struct PadUfsStoreRun *runs, uint32_t count);
+__attribute__((weak)) int native_ufs_store_readv(const struct PadUfsStoreRun *runs, uint32_t count) {
     if (!&native_ufs_store_read) return 0;
     for (uint32_t i = 0; i < count; ++i)
         if (!native_ufs_store_read(runs[i].rel, runs[i].blocks, runs[i].dst)) return 0;

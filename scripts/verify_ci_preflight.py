@@ -274,6 +274,8 @@ check("qvanise_sleep_can_collapse" in armcpu_overlay and "armcpu_wdt_armed" in a
 check(all(name in kernel_support for name in ("qvanise_sleep_can_collapse", "qvanise_sleep_can_wait",
         "qvanise_bcast_sleep_irq", "qvanise_bcast_sleep_arm", "qvanise_bcast_sleep_disarm")),
       "kernel support carries weak Stage-1 fallbacks for the ArmCpu deep-sleep hooks")
+check("__attribute__((weak)) int native_ufs_store_readv" in kernel_support,
+      "KernelSupport native_ufs_store_readv stays weak so the ShengUfs definition wins")
 check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
       "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
 package_kernel_support = (DEVICE / "package/KernelSupport.c").read_text()
