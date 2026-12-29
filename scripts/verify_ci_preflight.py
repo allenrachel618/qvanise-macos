@@ -238,8 +238,12 @@ check("gPoisonLatched" in storage_builder and "gPadPoisonCaptured" in storage_bu
       "storage builder retires the legacy poison snapshot print on the upstream latch")
 check("-Wno-deprecated-volatile" in storage_builder
       and "-Wno-missing-designated-field-initializers" in storage_builder
-      and "-Wno-unused-but-set-global" in storage_builder,
+      and "-Wno-unused-but-set-global" in storage_builder
+      and "-Wno-error" in storage_builder,
       "storage builder silences the clang 24 upstream diagnostics")
+check("Review the upstream storage compile failure path" in storage_builder
+      and "compile failed: " in storage_builder,
+      "storage builder surfaces compile errors from the upstream recipe")
 direct_data = (DEVICE / "package/DirectUfsData.inc").read_text()
 check(direct_data.count("if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured") == 1
       and (DEVICE / "package/PadDpuWbMap.inc").is_file(),

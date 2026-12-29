@@ -623,7 +623,8 @@ if direct_ufs:
     # NativeUfs compiles with XNU's -Wall -Wextra -Werror; quiet the three
     # diagnostics the upstream sources trigger under clang 24.
     flags += ["-Wno-missing-designated-field-initializers", "-Wno-unused-but-set-global",
-              "-Wno-deprecated-volatile"]
+              "-Wno-deprecated-volatile", "-Wno-error"]
+    # -Wno-error keeps Apple clang's extra diagnostics as warnings; hard errors stay fatal.
     if wifi_stack:
         sys.path.insert(0, str(device / "scripts"))
         from compose_pad_wifi import compose
@@ -744,6 +745,19 @@ if direct_ufs:
             source = source.replace(archive, "    objects.extend(Path(p) for p in " + repr(radio_objects) + ")\n" + archive)
         source = source.replace("    latency = ", "    sources.extend(Path(p) for p in " +
                                 repr([str(p) for p in touch_sources]) + ")\n    latency = ", 1)
+compile_fail = "        if result.returncode:\n            raise SystemExit(result.stdout[-6000:])"
+if source.count(compile_fail) != 1:
+    raise SystemExit("Review the upstream storage compile failure path")
+source = source.replace(
+    compile_fail,
+    "        if result.returncode:\n"
+    "            lines = result.stdout.splitlines()\n"
+    "            shown = set()\n"
+    "            for index, line in enumerate(lines):\n"
+    "                if 'error:' in line:\n"
+    "                    shown.update(range(max(index - 1, 0), min(index + 3, len(lines))))\n"
+    "            excerpt = '\\n'.join(lines[i] for i in sorted(shown)[:140])\n"
+    "            raise SystemExit('compile failed: ' + source.name + '\\n' + excerpt + '\\n--- log tail ---\\n' + result.stdout[-2000:])")
 upstream_archive = "    archive = out / 'lib" + "S" + "heng" + "SourceStorage.a'"
 qvanise_archive = "    archive = out / 'libQvaniseSourceStorage.a'"
 if source.count(upstream_archive) == 1:
