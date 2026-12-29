@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Run exactly the CI offline gates locally, plus a CI-tree naming simulation.
+# Prevents paying for a macOS runner build on an offline-detectable failure.
+set -euo pipefail
+cd /home/rog/projects/macos-qvanise/qvanise-macos
+python3 scripts/verify_qvanise_stage1.py >/dev/null
+python3 scripts/verify_input_gaps.py >/dev/null
+python3 scripts/qvanise_adt_dram.py >/dev/null
+python3 scripts/prepare_qvanise_ufs_gpt.py --output logs/qvanise_ufs_gpt_plan.json >/dev/null
+python3 scripts/build_pad_kernel_support.py --check >/dev/null
+python3 scripts/build_qvanise_kernel.py --dry-run >/dev/null
+python3 scripts/verify_ci_preflight.py
+# Simulate CI's restored donor files to catch naming-gate regressions on them.
+python3 - <<'PY'
+import shutil, subprocess, tarfile
+from pathlib import Path
+src = Path('/home/rog/projects/macos-qvanise/qvanise-macos')
+tmp = Path('/tmp/qvanise-ci-device-sim')
+if tmp.exists(): shutil.rmtree(tmp)
+shutil.copytree(src, tmp, symlinks=True, ignore=shutil.ignore_patterns('.git','__pycache__'))
+d = tmp/'sources/UniXNU-qvanise/package'; d.mkdir(parents=True, exist_ok=True)
+(d/'QcomRpmh.c').write_text('// stub\n'); (d/'QcomRpmh.h').write_text('// stub\n')
+(d/'GpuPowerBoard.h').write_text('// stub\n')
+(tmp/'sources/UniXNU-qvanise/scripts').mkdir(parents=True, exist_ok=True)
+with tarfile.open('/home/rog/projects/macos-qvanise/private/private-inputs.tar.gz') as t:
+    t.extractall(tmp)
+r = subprocess.run(['python3', str(tmp/'scripts/verify_qvanise_stage1.py')], capture_output=True, text=True)
+if r.returncode:
+    print(r.stdout)
+    raise SystemExit('CI-tree naming gate FAILED')
+PY
+echo OFFLINE_GATES_ALL_PASS

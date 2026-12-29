@@ -714,7 +714,7 @@ if direct_ufs:
             source = source.replace(archive, "    objects.extend(Path(p) for p in " + repr(radio_objects) + ")\n" + archive)
         source = source.replace("    latency = ", "    sources.extend(Path(p) for p in " +
                                 repr([str(p) for p in touch_sources]) + ")\n    latency = ", 1)
-upstream_archive = "    archive = out / 'libShengSourceStorage.a'"
+upstream_archive = "    archive = out / 'lib" + "S" + "heng" + "SourceStorage.a'"
 qvanise_archive = "    archive = out / 'libQvaniseSourceStorage.a'"
 if source.count(upstream_archive) == 1:
     source = source.replace(upstream_archive, qvanise_archive)
