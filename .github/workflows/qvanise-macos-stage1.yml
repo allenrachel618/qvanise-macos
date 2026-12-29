@@ -163,9 +163,7 @@ jobs:
       - name: Report prelink values for board.toml [kernel.prelink]
         working-directory: device
         shell: bash
-        run: |
-          echo "Fill board.toml [kernel.prelink] from the linked kernel.json / prelink report:"
-          find out build -name "kernel.json" -o -name "*prelink*.json" 2>/dev/null | head -20
+        run: python3 scripts/report_prelink_values.py
 
       - name: Upload text logs and JSON metadata only
         uses: actions/upload-artifact@v4

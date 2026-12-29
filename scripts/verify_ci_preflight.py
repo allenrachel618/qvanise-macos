@@ -367,6 +367,21 @@ for name in stage1_plain_refs:
               for line in package_kernel_support.splitlines()),
           f"package KernelSupport keeps the Stage-1 fallback for {name}")
 
+# The runner must report the real prelink record instead of globbing device/out,
+# which does not exist and made the reporting step fail under `set -o pipefail`.
+workflow_text = (DEVICE / ".github/workflows/qvanise-macos-stage1.yml").read_text()
+check("python3 scripts/report_prelink_values.py" in workflow_text,
+      "workflow reports the prelink result through scripts/report_prelink_values.py")
+check("find out build" not in workflow_text,
+      "workflow no longer globs the non-existent device/out and device/build")
+report_text = (DEVICE / "scripts/report_prelink_values.py").read_text()
+check("qvanise/*/qvanise_macos/kernel/kernel.json" in report_text,
+      "prelink report reads the record next to the prelinked kernel.macho")
+check('spec["kernelcache_sha256"]' in report_text,
+      "prelink report cross-checks the board.toml [kernel.prelink] kernelcache pin")
+check("mapping_complete" in report_text,
+      "prelink report fails on unresolved closure references")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)
