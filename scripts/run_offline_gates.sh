@@ -2,7 +2,20 @@
 # Run exactly the CI offline gates locally, plus a CI-tree naming simulation.
 # Prevents paying for a macOS runner build on an offline-detectable failure.
 set -euo pipefail
-cd /home/rog/projects/macos-qvanise/qvanise-macos
+# Mirror the CI checkout exactly: .gitignore drops all *.md except README.md,
+# plus private/sources/build caches. Local handover docs must not skew gates.
+python3 - <<'PY'
+import shutil
+from pathlib import Path
+src = Path('/home/rog/projects/macos-qvanise/qvanise-macos')
+tmp = Path('/tmp/qvanise-ci-gates')
+if tmp.exists(): shutil.rmtree(tmp)
+shutil.copytree(src, tmp, symlinks=True, ignore=shutil.ignore_patterns('.git','__pycache__'))
+for md in list(tmp.rglob('*.md')):
+    if md.name != 'README.md':
+        md.unlink()
+PY
+cd /tmp/qvanise-ci-gates
 python3 scripts/verify_qvanise_stage1.py >/dev/null
 python3 scripts/verify_input_gaps.py >/dev/null
 python3 scripts/qvanise_adt_dram.py >/dev/null
@@ -14,10 +27,9 @@ python3 scripts/verify_ci_preflight.py
 python3 - <<'PY'
 import shutil, subprocess, tarfile
 from pathlib import Path
-src = Path('/home/rog/projects/macos-qvanise/qvanise-macos')
 tmp = Path('/tmp/qvanise-ci-device-sim')
 if tmp.exists(): shutil.rmtree(tmp)
-shutil.copytree(src, tmp, symlinks=True, ignore=shutil.ignore_patterns('.git','__pycache__'))
+shutil.copytree('/tmp/qvanise-ci-gates', tmp, symlinks=True)
 d = tmp/'sources/UniXNU-qvanise/package'; d.mkdir(parents=True, exist_ok=True)
 (d/'QcomRpmh.c').write_text('// stub\n'); (d/'QcomRpmh.h').write_text('// stub\n')
 (d/'GpuPowerBoard.h').write_text('// stub\n')
