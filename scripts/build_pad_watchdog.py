@@ -80,7 +80,7 @@ static_assert(sizeof(IOWatchdog) == 0xf8, "Original macOS IOWatchdog storage");
 """)
     record_path = TREE / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"
     record = json.loads(record_path.read_text().strip().rstrip(","))
-    spec = importlib.util.spec_from_file_location("pad_source_compile", TREE / "scripts/build-qvanise-source-drivers.py")
+    spec = importlib.util.spec_from_file_location("pad_source_compile", TREE / "scripts/build-sheng-source-drivers.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
     source = TREE / "kits/qvanise/PadWatchdog.cpp"

@@ -148,7 +148,7 @@ def main():
     firmware_path = ROOT / ".cache/firmware/novatek/qvanise-stock-nt36532.bin"
     firmware_path.parent.mkdir(parents=True, exist_ok=True)
     firmware_path.write_bytes(firmware)
-    protocol = ROOT / "sources/QvaniseNovatekTouch"
+    protocol = ROOT / "sources/ShengNovatekTouch"
     commit = "3b44b1b7603eaadae942ea44ddc51bdcc48ad060"
     actual = subprocess.check_output(["git", "-C", protocol, "rev-parse", "HEAD"], text=True).strip()
     changes = subprocess.check_output(["git", "-C", protocol, "status", "--porcelain",
@@ -188,7 +188,7 @@ def main():
         "firmware": {"source_property": "firmware-data-0", "bytes": len(firmware),
                      "sha256": digest(firmware), "live_and_composed_identical": True,
                      "file": str(firmware_path.relative_to(ROOT)),
-                     "project_parser": {"repository": "https://github.com/UniXNU/QvaniseNovatekTouch",
+                     "project_parser": {"repository": "https://github.com/UniXNU/ShengNovatekTouch",
                                         "revision": commit,
                                         "source_sha256": digest((protocol / "NvtProtocol.c").read_bytes()),
                                         "command": command, "result": parsed_firmware,

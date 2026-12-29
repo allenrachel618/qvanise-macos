@@ -665,7 +665,7 @@ for link, target in ((view / "package", device / "package"),
         raise SystemExit(f"Unexpected storage source view: {link}")
     link.symlink_to(target, target_is_directory=True)
 
-path = tree / "scripts/build-qvanise-source-storage.py"
+path = tree / "scripts/build-sheng-source-storage.py"
 source = path.read_text()
 if direct_ufs:
     old = "    flags = ['-DNATIVE_UFS_SOURCE_API=1',"
@@ -674,7 +674,7 @@ if direct_ufs:
 
     if source.count(old) != 1:
         raise SystemExit("Review the changed source storage compiler flags")
-    flags = ["-DXNU_PAD_DIRECT_UFS=1", "-I", str(geni_spi), "-I", str(device / "package"), "-I", str(device / "sources/QvaniseNovatekTouch"), "-I", str(wifi_inputs)]
+    flags = ["-DXNU_PAD_DIRECT_UFS=1", "-I", str(geni_spi), "-I", str(device / "package"), "-I", str(device / "sources/ShengNovatekTouch"), "-I", str(wifi_inputs)]
     wifi_stack = os.environ.get("UNIXNU_PAD_WIFI_STACK") == "1"
     if wifi_stack:
         sys.path.insert(0, str(device / "scripts"))
@@ -734,7 +734,7 @@ end = source.index("    latency = ", start)
 # retain the upstream recipe and target ABI checks.
 source = source[:start] + source[end:]
 if direct_ufs:
-    protocol = (device / "sources/QvaniseNovatekTouch/NvtProtocol.c").read_text()
+    protocol = (device / "sources/ShengNovatekTouch/NvtProtocol.c").read_text()
     # The NT36532 vendor clears one RESET_COMPLETE byte before enabling the
     # controller CRC. The seven-byte clear belongs to the reference variant.
     clear = "uint8_t clear[7]={0};int r;"

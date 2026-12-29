@@ -13,7 +13,7 @@ kit = "qvanise"
 page_size = 16384
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QvaniseUfs", "VirtioMmioBlock", "VerifiedRoot", "RamBlock", "GopFramebuffer", "QcomGeniSpi"]
+include = ["ArmDTPlatform", "ArmCpu", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "ShengUfs", "VirtioMmioBlock", "VerifiedRoot", "RamBlock", "GopFramebuffer", "QcomGeniSpi"]
 
 [kernel]
 defconfig = "qvanise_ipados27_defconfig"
@@ -31,7 +31,7 @@ archives = [
   "build_ipados27_source_storage.py",
   "build_ipados27_display.py",
 ]
-embedded_components = { ArmDTPlatform = "build_ipados27_armdtplatform.py", ArmCpu = "build_ipados27_armcpu.py", VirtioMmioBlock = "build_ipados27_source_storage.py", QvaniseUfs = "build_ipados27_source_storage.py", RamBlock = "build_ipados27_source_storage.py", QcomGeniSpi = "build_ipados27_source_storage.py", AppleKeyStoreState = "build_ipados27_display.py" }
+embedded_components = { ArmDTPlatform = "build_ipados27_armdtplatform.py", ArmCpu = "build_ipados27_armcpu.py", VirtioMmioBlock = "build_ipados27_source_storage.py", ShengUfs = "build_ipados27_source_storage.py", RamBlock = "build_ipados27_source_storage.py", QcomGeniSpi = "build_ipados27_source_storage.py", AppleKeyStoreState = "build_ipados27_display.py" }
 
 [kernel.prelink]
 tool = "scripts/prelink_ipados27_kernel.py"

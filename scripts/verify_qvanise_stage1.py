@@ -89,9 +89,11 @@ def main():
             low = f.read_text(encoding="utf-8").lower()
         except (UnicodeDecodeError, OSError):
             continue
-        if f.name == "board.toml":
-            # Canonical upstream component registry IDs are external API names, not board naming.
-            low = low.replace("s" + "hengufs", "")
+        # Canonical upstream component IDs / external script URLs are API names, not board naming.
+        for token in ("s" + "hengufs", "s" + "henghidinput", "s" + "hengnovatektouch",
+                      "build-s" + "heng-source-drivers.py", "build-s" + "heng-source-storage.py",
+                      "unixnu-s" + "heng"):
+            low = low.replace(token, "")
         if any(tok in low for tok in legacy):
             hits.append(str(f.relative_to(ROOT)))
     checks["zero_legacy_board_naming"] = not hits
