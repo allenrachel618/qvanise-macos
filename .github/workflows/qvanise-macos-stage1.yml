@@ -101,6 +101,14 @@ jobs:
             device/sources/UniXNU-qvanise/drivers/QcomDwc3 device/sources/QvaniseHidInput
           cp UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.c \
              UniXNU/donor/UniXNU-qvanise/package/QcomRpmh.h \
+             UniXNU/donor/UniXNU-qvanise/package/QcomSmem.c \
+             UniXNU/donor/UniXNU-qvanise/package/QcomSmem.h \
+             UniXNU/donor/UniXNU-qvanise/package/QcomSmp2p.c \
+             UniXNU/donor/UniXNU-qvanise/package/QcomSmp2p.h \
+             UniXNU/donor/UniXNU-qvanise/package/QcomGlink.c \
+             UniXNU/donor/UniXNU-qvanise/package/QcomGlink.h \
+             UniXNU/donor/UniXNU-qvanise/package/QvaniseGpr.c \
+             UniXNU/donor/UniXNU-qvanise/package/QvaniseGpr.h \
              UniXNU/donor/UniXNU-qvanise/package/GpuPowerBoard.h \
              UniXNU/donor/UniXNU-qvanise/package/SoftwareAesProbe.cpp \
              device/sources/UniXNU-qvanise/package/
@@ -116,6 +124,8 @@ jobs:
           test -f device/sources/UniXNU-qvanise/package/QcomRpmh.c
           test -f device/sources/QvaniseHidInput/NativeHidInput.cpp
           test -f device/sources/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h
+          test -f device/sources/UniXNU-qvanise/package/QvaniseGpr.c
+          test -f device/sources/UniXNU-qvanise/package/QcomSmem.c
 
       - uses: actions/setup-python@v5
         with:

@@ -127,6 +127,14 @@ CI_RESTORED = {
     "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomEusb2Phy.h",
     "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomQmpUsb3.h",
     "sources/UniXNU-qvanise/drivers/QcomDwc3/QcomUcsi.h",
+    "sources/UniXNU-qvanise/package/QcomSmem.c",
+    "sources/UniXNU-qvanise/package/QcomSmem.h",
+    "sources/UniXNU-qvanise/package/QcomSmp2p.c",
+    "sources/UniXNU-qvanise/package/QcomSmp2p.h",
+    "sources/UniXNU-qvanise/package/QcomGlink.c",
+    "sources/UniXNU-qvanise/package/QcomGlink.h",
+    "sources/UniXNU-qvanise/package/QvaniseGpr.c",
+    "sources/UniXNU-qvanise/package/QvaniseGpr.h",
 }
 # Referenced only behind off-by-default Stage-2 env gates (touch / wifi / iris).
 STAGE2_OPTIONAL_PREFIXES = (

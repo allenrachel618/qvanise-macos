@@ -28,6 +28,12 @@ FILES = {
         DONOR / 'drivers/QcomDwc3/QcomUcsi.h',
     'donor/UniXNU-qvanise/drivers/QvaniseHidInput/NativeHidInput.cpp':
         DONOR / 'drivers/ShengHidInput/NativeHidInput.cpp',
+    'donor/UniXNU-qvanise/package/QcomSmem.c': DONOR / 'package/QcomSmem.c',
+    'donor/UniXNU-qvanise/package/QcomSmem.h': DONOR / 'package/QcomSmem.h',
+    'donor/UniXNU-qvanise/package/QcomSmp2p.c': DONOR / 'package/QcomSmp2p.c',
+    'donor/UniXNU-qvanise/package/QcomSmp2p.h': DONOR / 'package/QcomSmp2p.h',
+    'donor/UniXNU-qvanise/package/QcomGlink.c': DONOR / 'package/QcomGlink.c',
+    'donor/UniXNU-qvanise/package/QcomGlink.h': DONOR / 'package/QcomGlink.h',
 }
 
 
