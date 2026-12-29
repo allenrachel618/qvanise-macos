@@ -1623,6 +1623,7 @@ __attribute__((weak,visibility("hidden"))) void native_gpu_trace_record(uint32_t
 }
 ''')
     namespace["compile_cpp"](optional, out / "optional-gpu.o")
+    objects.append(out / "optional-gpu.o")
     # Additional hidden weak defaults for board/GPU hooks whose providers are not
     # in the direct-UFS storage link. Strong definitions in any linked archive
     # override these weak symbols; callers see the same result as an absent hook.

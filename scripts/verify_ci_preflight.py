@@ -502,6 +502,12 @@ for weak_symbol in ("native_adreno_arm_display_watch", "native_adreno_both_rings
                     "padUpdateQupSerialVotes", "Stage2WeakDefaults.cpp"):
     check(weak_symbol in display_build, f"Stage-2 weak default compiled for {weak_symbol}")
 
+opt_gpu_pos = display_build.find('namespace["compile_cpp"](optional, out / "optional-gpu.o")')
+opt_gpu_append_pos = display_build.find('objects.append(out / "optional-gpu.o")', opt_gpu_pos)
+ar_pos = display_build.find('"ar", "rcs", archive, *objects')
+check(opt_gpu_pos != -1 and opt_gpu_append_pos > opt_gpu_pos and ar_pos > opt_gpu_append_pos,
+      "optional-gpu.o is appended to libGopFramebuffer.late.a objects before ar rcs")
+
 check("HIDDriverKit/IOHIDDevice.h" in workflow_text
       and "xcrun --sdk macosx --show-sdk-path" in workflow_text
       and "MacOSX27.2.sdk" in workflow_text,
