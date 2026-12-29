@@ -11,7 +11,7 @@
 | 项目 | 状态 |
 | --- | --- |
 | Stage 1 离线自检（`scripts/verify_qvanise_stage1.py`） | 通过 |
-| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 199 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
+| 离线门禁 `bash scripts/run_offline_gates.sh` | `OFFLINE_GATES_ALL_PASS`（`verify_ci_preflight.py` 202 项全部通过、`UNIXNU_MIRROR_IN_SYNC`） |
 | 16 KiB 编译期常数审计 | 通过（`[arch] page_size = 16384`；`-DXNU_ARM64_16K_PAGES=1`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`） |
 | 26C62 root policies | 已从 26C62 IPSW 生成并校验 OS / SystemOS / App 三个窗口（`scripts/policies/macos-27.3-26C62/`） |
 | macOS runner 内核构建（`qvanise-macos-stage1.yml`） | 编译与链接已通过：12 个归档与最终链接在 run `52491052036` 全部成功；`prelink` 阶段尚未在 runner 上跑通（后续 run `52494483038` 因 GitHub Actions 额度用尽未分配到 runner，未进入任何步骤） |
@@ -49,7 +49,7 @@
 - **26C62 root policies**：`scripts/policies/macos-27.3-26C62/{OS,SystemOS,App}/`（`manifest.header.bin` 544 B、`trusted-key.bin` 395 B、`verification.json`），由真实 26C62 IPSW 生成并经 C provider 校验，与 `[root]` 的 6 项 pin 一致。
 - **ABI 夹具**：`scripts/abi-26C62/*.json` 均锁定原厂 kernelcache SHA-256，供归档构建器做 ABI 校验。
 - **预链接工具**：`scripts/prelink_pad_kernel.py` 与 `tools/xnuprelink/`，用于在 runner 上完成 prelink 并生成包含真实 hash 的 `kernel.json` / 预链接报告。
-- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（199 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
+- **离线门禁**：`scripts/verify_qvanise_stage1.py`、`verify_input_gaps.py`、`qvanise_adt_dram.py`、`prepare_qvanise_ufs_gpt.py`（只生成规划 JSON，不写盘）、`build_pad_kernel_support.py --check`、`build_qvanise_kernel.py --dry-run`、`verify_ci_preflight.py`（202 项守卫），统一入口为 `scripts/run_offline_gates.sh`。
 - **CI workflow**：`.github/workflows/qvanise-macos-stage1.yml`（`workflow_dispatch` 手动触发，`runs-on: macos-26`，超时 120 分钟）：恢复私密输入与 donor 源码 → 离线门禁 → 16 KiB 直连 UFS 内核构建 → 可选 Data 镜像 / payload → 打印预链接报告路径 → 仅上传文本日志与 JSON 元数据。
 
 ## 尚未实现 / 明确限制

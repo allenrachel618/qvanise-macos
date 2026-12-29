@@ -338,6 +338,14 @@ for series_name in ("series", "edge-series"):
         check((DEVICE / "patches/xnu" / patch_name).is_file(),
               f"patches/xnu/{patch_name} present")
 
+kc_image = (DEVICE / "tools/xnuprelink/kc_image.py").read_text()
+check("raise ValueError('Chained fixup imports are not supported')" in kc_image,
+      "pinned prelink kit still rejects chained fixup imports")
+check("self.describe_chained_imports()" in kc_image,
+      "pinned prelink kit reports the import table before rejecting it")
+check("def describe_chained_imports" in kc_image,
+      "pinned prelink kit ships the import diagnostic")
+
 print(f"CI_PREFLIGHT checks={checks} pass={checks - len(failures)} fail={len(failures)}")
 for f in failures:
     print("  FAIL:", f)

@@ -129,6 +129,60 @@ class Image:
             starts.append(address)
         return starts
 
+    def describe_chained_imports(self, limit=96):
+        """Decode and report the chained-fixup import table (diagnostic only)."""
+        import sys
+        found = self.command(LC_DYLD_CHAINED_FIXUPS)
+        if not found:
+            return
+        dataoff, datasize = struct.unpack_from('<II', self.data, found[0] + 8)
+        version, starts_offset, imports_offset, symbols_offset, imports_count, imports_format, \
+            symbols_format = struct.unpack_from('<7I', self.data, dataoff)
+        out = sys.stderr
+        print(f'[kc_image] chained fixups: version={version} dataoff={dataoff} datasize={datasize} '
+              f'starts_offset={starts_offset} imports_offset={imports_offset} '
+              f'symbols_offset={symbols_offset} imports_count={imports_count} '
+              f'imports_format={imports_format} symbols_format={symbols_format}', file=out)
+        print(f'[kc_image] filetype={self.kind} at={self.at} '
+              f'segments={[(s["name"], hex(s["va"]), hex(s["size"])) for s in self.segments]}', file=out)
+        interesting = {0xc: 'LC_LOAD_DYLIB', 0x80000018: 'LC_LOAD_WEAK_DYLIB',
+                       0x8000001f: 'LC_REEXPORT_DYLIB', 0x80000023: 'LC_LOAD_UPWARD_DYLIB',
+                       0xd: 'LC_ID_DYLIB', 0x80000022: 'LC_DYLD_INFO_ONLY',
+                       0x80000033: 'LC_DYLD_EXPORTS_TRIE', 0x80000028: 'LC_MAIN',
+                       0x80000034: 'LC_DYLD_CHAINED_FIXUPS', 0x1b: 'LC_UUID'}
+        for command, offset, length in self.commands:
+            if command not in interesting:
+                continue
+            label = interesting[command]
+            if command in (0xc, 0x80000018, 0x8000001f, 0x80000023, 0xd):
+                name_at, = struct.unpack_from('<I', self.data, offset + 8)
+                end = self.data.index(b'\0', offset + name_at)
+                print(f'[kc_image] {label}: {self.data[offset + name_at:end].decode(errors="replace")}', file=out)
+            else:
+                print(f'[kc_image] {label} present (cmdsize={length})', file=out)
+        base = dataoff + imports_offset
+        pool = dataoff + symbols_offset
+        shown = min(imports_count, limit)
+        print(f'[kc_image] reporting {shown} of {imports_count} imports', file=out)
+        for index in range(shown):
+            addend = None
+            if imports_format == 1:
+                value, = struct.unpack_from('<I', self.data, base + 4 * index)
+                lib_ordinal, weak, name_offset = value & 0xff, (value >> 8) & 1, value >> 9
+            elif imports_format == 2:
+                value, addend = struct.unpack_from('<Ii', self.data, base + 8 * index)
+                lib_ordinal, weak, name_offset = value & 0xff, (value >> 8) & 1, value >> 9
+            elif imports_format == 3:
+                value, addend = struct.unpack_from('<QQ', self.data, base + 16 * index)
+                lib_ordinal, weak, name_offset = value & 0xffff, (value >> 16) & 1, value >> 32
+            else:
+                print(f'[kc_image] unknown imports_format {imports_format}; raw table not decoded', file=out)
+                break
+            end = self.data.index(b'\0', pool + name_offset)
+            name = self.data[pool + name_offset:end].decode(errors='replace')
+            print(f'[kc_image] import[{index}] lib_ordinal={lib_ordinal} weak={weak} '
+                  f'addend={addend} name={name}', file=out)
+
     def fixups(self):
         """Chained fixups: site va -> (target va, auth, key, diversity, address diversity)."""
         found = self.command(LC_DYLD_CHAINED_FIXUPS)
@@ -137,6 +191,7 @@ class Image:
         dataoff, _ = struct.unpack_from('<II', self.data, found[0] + 8)
         _, starts_offset, _, _, imports, _, _ = struct.unpack_from('<7I', self.data, dataoff)
         if imports:
+            self.describe_chained_imports()
             raise ValueError('Chained fixup imports are not supported')
         table = dataoff + starts_offset
         count, = struct.unpack_from('<I', self.data, table)
