@@ -54,8 +54,29 @@ def main():
     if not (ROOT / "local.toml").is_file():
         raise SystemExit("host-only local.toml with [upstream_bridge] is required for real builds")
     env = dict(os.environ, UNIXNU_PAD_DIRECT_UFS="1", UNIXNU_DEVICE=str(ROOT))
-    for step in steps:
-        subprocess.run([str(x) for x in step], cwd=ROOT, env=env, check=True)
+    tree = UNIXNU / "out" / "qvanise" / "macos-27.3-26C5035r" / "qvanise_macos" / "tree"
+    obj_dir = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
+    framework = tree / ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A"
+    bootstrap_pass_used = False
+    for idx, step in enumerate(steps):
+        # First ./unixnu build kernel is the bootstrap pass: UniXNU intentionally
+        # skips archive checks and stops at the link with undefined symbols, only
+        # producing compile records and kernel headers for the archive builders.
+        is_kernel_build = str(step[0]) == str(UNIXNU / "unixnu") and list(step[1:]) == ["build", "kernel"]
+        bootstrap = is_kernel_build and not bootstrap_pass_used
+        r = subprocess.run([str(x) for x in step], cwd=ROOT, env=env)
+        if r.returncode != 0:
+            records_ready = ((obj_dir / "osfmk/DEVELOPMENT/startup.o.json").is_file()
+                             and (obj_dir / "link.filelist").is_file()
+                             and any((framework / d / "kern/clock.h").is_file()
+                                     for d in ("Headers", "PrivateHeaders")))
+            if bootstrap and records_ready:
+                bootstrap_pass_used = True
+                print("bootstrap pass stopped at expected undefined symbols; compile records ready")
+            else:
+                raise SystemExit(f"build step failed ({r.returncode}): {' '.join(str(x) for x in step)}")
+        elif bootstrap:
+            bootstrap_pass_used = True
     print("qvanise 16 KiB direct-UFS kernel linked; compute prelink hashes next.")
 
 

@@ -1182,8 +1182,8 @@ int qcom_dsi_backlight_set_level(int32_t level_q16);
 int qcom_dsi_backlight_set_level(int32_t level_q16) { (void)level_q16; return -536870201; }
 int qcom_dsi_backlight_set_nits(int32_t nits_q16);
 int qcom_dsi_backlight_set_nits(int32_t nits_q16) { (void)nits_q16; return -536870201; }
-int qvanise_backlight_set_level(int32_t level_q16);
-int qvanise_backlight_set_level(int32_t level_q16) { (void)level_q16; return -536870201; }
+int qvanise_backlight_set_level(uint32_t level);
+int qvanise_backlight_set_level(uint32_t level) { (void)level; return -536870201; }
 bool native_dpu_ubwc_ready(void);
 bool native_dpu_ubwc_ready(void) { return false; }
 void native_dpu_set_scanout_slot(unsigned slot, uint64_t physical);
