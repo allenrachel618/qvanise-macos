@@ -131,6 +131,7 @@ jobs:
           python3 scripts/prepare_qvanise_ufs_gpt.py --output logs/qvanise_ufs_gpt_plan.json
           python3 scripts/build_pad_kernel_support.py --check
           python3 scripts/build_qvanise_kernel.py --dry-run
+          python3 scripts/verify_ci_preflight.py
 
       - name: Build 16 KiB direct-UFS kernel (macOS runner only)
         working-directory: device
