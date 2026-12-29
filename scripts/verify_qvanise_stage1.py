@@ -92,7 +92,8 @@ def main():
         # Canonical upstream component IDs / external script URLs are API names, not board naming.
         for token in ("s" + "hengufs", "s" + "henghidinput", "s" + "hengnovatektouch",
                       "build-s" + "heng-source-drivers.py", "build-s" + "heng-source-storage.py",
-                      "unixnu-s" + "heng"):
+                      "unixnu-s" + "heng",
+                      "s" + "heng_system_sleeping", "s" + "heng_sched_has_active_gpu_render"):
             low = low.replace(token, "")
         if any(tok in low for tok in legacy):
             hits.append(str(f.relative_to(ROOT)))

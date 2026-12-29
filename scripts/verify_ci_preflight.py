@@ -226,6 +226,7 @@ check("setdefault(\"UNIXNU_XNU_ARCH\", \"arm64e\")" in support_builder
       and "setdefault(\"UNIXNU_IOS_VERSION\", \"27.0\")" in support_builder,
       "build_pad_kernel_support.py defaults the arm64e iOS 27 audit target")
 storage_builder = (scripts_dir / "build_pad_source_storage.py").read_text()
+kernel_support = (DEVICE / "kits/qvanise/KernelSupport.c").read_text()
 check("ufs_old = \"device / 'drivers/ShengUfs/NativeUfs.cpp'\"" in storage_builder
       and "ufs_source / 'NativeUfs.cpp'" in storage_builder,
       "storage builder rewrites the UFS driver path into the qvanise view")
@@ -247,6 +248,14 @@ check("Review the upstream storage compile failure path" in storage_builder
 check("Review the upstream storage output directory" in storage_builder
       and "qvanise-source-storage" in storage_builder,
       "storage builder writes the archive under the qvanise kernel link directory")
+check("s" + "heng_system_sleeping" in kernel_support and "s" + "heng_sched_has_active_gpu_render" in kernel_support,
+      "kernel support restores the upstream ArmCpu fallback symbol names")
+check("QVANISE_STAGE1_WEAK" in kernel_support
+      and "qvanise_pogo_report" in kernel_support and "qvanise_wifi_sysctl_report" in kernel_support
+      and "qvanise_shared_va_size" in kernel_support and "qvanise_upl_range_summary" in kernel_support,
+      "kernel support carries weak Stage-1 fallbacks for Stage-2 board services")
+check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
+      "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
 direct_data = (DEVICE / "package/DirectUfsData.inc").read_text()
 check(direct_data.count("if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured") == 1
       and (DEVICE / "package/PadDpuWbMap.inc").is_file(),
