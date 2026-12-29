@@ -478,6 +478,30 @@ check((DEVICE / "package/Nt01SensorValue.h").is_file()
 check(("Nt01SensorValue.h") in touch_hid_build and "../../package/Nt01SensorValue.h" in touch_hid_build,
       "touch HID builder rewrites ../../package/Nt01SensorValue.h to the -I package path")
 
+# Stage-2 storage link closure: legacy hook names map to KernelSupport.c stubs and
+# unlinked provider hooks carry hidden weak defaults compiled into the display archive.
+check('legacy_hook = f"{donor_kit}_{hook_suffix}"' in display_build
+      and 'display_source.replace(legacy_hook, f"qvanise_{hook_suffix}")' in display_build,
+      "display builder maps legacy hook names to KernelSupport qvanise_ stubs")
+for hook_suffix in ("backlight_set_level", "display_standby_mmio_ready", "display_standby_notify",
+                    "display_standby_wait_awake", "dpu_vblank_arm", "dpu_vblank_last_abs",
+                    "dpu_vblank_register", "gpu_note_display_wait"):
+    check(f'"{hook_suffix}"' in display_build, f"legacy display hook mapped: {hook_suffix}")
+for weak_symbol in ("native_adreno_arm_display_watch", "native_adreno_both_rings_fences",
+                    "native_adreno_disarm_display_watch", "native_adreno_method_stats",
+                    "native_adreno_register_display_wake", "native_adreno_ring_done_lockfree",
+                    "native_adreno_scanout_released", "native_adreno_surface_fence",
+                    "nt01_sensor_snapshot", "padPlatformLock", "qvanise_alias_writes",
+                    "qvanise_backlight_power", "qvanise_backlight_service_start", "qvanise_backlight_step",
+                    "qvanise_dpu_concurrent_wb", "qvanise_dpu_proofs", "qvanise_dpu_reuse_layout",
+                    "qvanise_gpu_busy_pct", "qvanise_manifest_diag", "qvanise_pages_uncached",
+                    "qvanise_pogo_start", "qvanise_pogo_uart_write", "qvanise_pogo_wireless_pad_update",
+                    "qvanise_query_ubwc_surface", "qvanise_retain_ubwc_companion", "qvanise_scanout_released",
+                    "qvanise_scanout_waits", "qvanise_set_dpu_scanout_slot", "qvanise_surface_fences",
+                    "qvanise_touch_power_connected", "qvanise_ubwc_companion_matches", "qvanise_ubwc_table_stats",
+                    "padUpdateQupSerialVotes", "Stage2WeakDefaults.cpp"):
+    check(weak_symbol in display_build, f"Stage-2 weak default compiled for {weak_symbol}")
+
 check("HIDDriverKit/IOHIDDevice.h" in workflow_text
       and "xcrun --sdk macosx --show-sdk-path" in workflow_text
       and "MacOSX27.2.sdk" in workflow_text,

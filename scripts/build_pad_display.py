@@ -1177,6 +1177,18 @@ def main():
             if display_source.count(old) != 1:
                 raise SystemExit("Review the IOAV panel timing contract: " + old)
             display_source = display_source.replace(old, new)
+    # KernelSupport.c already defines the qvanise_ counterparts of these legacy
+    # weak-import hooks. Align the names so the direct-UFS stubs bind instead of
+    # leaving authenticated pointer slots unresolved in the static kernel link.
+    for hook_suffix in (
+        "backlight_set_level", "display_standby_mmio_ready", "display_standby_notify",
+        "display_standby_wait_awake", "dpu_vblank_arm", "dpu_vblank_last_abs",
+        "dpu_vblank_register", "gpu_note_display_wait",
+    ):
+        legacy_hook = f"{donor_kit}_{hook_suffix}"
+        if legacy_hook not in display_source:
+            raise SystemExit("Review the legacy display hook symbol: " + legacy_hook)
+        display_source = display_source.replace(legacy_hook, f"qvanise_{hook_suffix}")
     display_view = display_out / "NativeLegacyDisplay.cpp"
     display_view.write_text('extern "C" unsigned qvanise_display_queue_events[3];\n'
                             'extern "C" void vc_progress_set(int enable, unsigned vc_delay);\n'
@@ -1611,7 +1623,62 @@ __attribute__((weak,visibility("hidden"))) void native_gpu_trace_record(uint32_t
 }
 ''')
     namespace["compile_cpp"](optional, out / "optional-gpu.o")
-    objects.append(out / "optional-gpu.o")
+    # Additional hidden weak defaults for board/GPU hooks whose providers are not
+    # in the direct-UFS storage link. Strong definitions in any linked archive
+    # override these weak symbols; callers see the same result as an absent hook.
+    weak_defaults = out / "Stage2WeakDefaults.cpp"
+    weak_defaults.write_text(r'''
+#include <stdint.h>
+#include <stddef.h>
+
+// The static kernel link resolves authenticated-pointer and data references to
+// weak imports against defined symbols. These hidden weak defaults answer the
+// way each caller treats an absent provider; a real strong definition wins.
+extern "C" {
+__attribute__((weak, visibility("hidden"))) bool native_adreno_both_rings_fences(uint32_t *, uint32_t *, uint32_t *, uint32_t *) { return false; }
+__attribute__((weak, visibility("hidden"))) void native_adreno_arm_display_watch(uint32_t, uint32_t, uint32_t, bool) {}
+__attribute__((weak, visibility("hidden"))) void native_adreno_disarm_display_watch(void) {}
+__attribute__((weak, visibility("hidden"))) volatile uint32_t native_adreno_method_stats[22][4];
+__attribute__((weak, visibility("hidden"))) void native_adreno_register_display_wake(void (*)(void *), void *) {}
+__attribute__((weak, visibility("hidden"))) bool native_adreno_ring_done_lockfree(uint32_t *, uint32_t *) { return false; }
+__attribute__((weak, visibility("hidden"))) void native_adreno_scanout_released(void) {}
+__attribute__((weak, visibility("hidden"))) bool native_adreno_surface_fence(uint64_t, uint64_t, uint64_t, void *) { return false; }
+__attribute__((weak, visibility("hidden"))) int nt01_sensor_snapshot(unsigned int, unsigned int *, uint32_t *, uint64_t *) { return 0; }
+__attribute__((weak, visibility("hidden"))) void *padPlatformLock(int) { return nullptr; }
+__attribute__((weak, visibility("hidden"))) uint32_t qvanise_alias_writes[2];
+__attribute__((weak, visibility("hidden"))) bool qvanise_backlight_power(bool) { return false; }
+__attribute__((weak, visibility("hidden"))) void qvanise_backlight_service_start(void) {}
+__attribute__((weak, visibility("hidden"))) int qvanise_backlight_step(int) { return -1; }
+__attribute__((weak, visibility("hidden"))) int qvanise_dpu_concurrent_wb = 1;
+__attribute__((weak, visibility("hidden"))) uint32_t qvanise_dpu_proofs[3];
+__attribute__((weak, visibility("hidden"))) int qvanise_dpu_reuse_layout = 1;
+__attribute__((weak, visibility("hidden"))) volatile uint32_t qvanise_gpu_busy_pct;
+__attribute__((weak, visibility("hidden"))) uint32_t qvanise_manifest_diag[14];
+__attribute__((weak, visibility("hidden"))) bool qvanise_pages_uncached(const uint64_t *, unsigned int) { return false; }
+__attribute__((weak, visibility("hidden"))) void qvanise_pogo_start(void *) {}
+__attribute__((weak, visibility("hidden"))) int qvanise_pogo_uart_write(void *, void *, const uint8_t *, unsigned int) { return -536870201; }
+__attribute__((weak, visibility("hidden"))) void qvanise_pogo_wireless_pad_update(void *, const uint8_t *, size_t) {}
+__attribute__((weak, visibility("hidden"))) bool qvanise_query_ubwc_surface(uint64_t, uint32_t *, uint32_t *, uint32_t *, uint32_t *) { return false; }
+__attribute__((weak, visibility("hidden"))) bool qvanise_retain_ubwc_companion(uint64_t, void **, uint32_t *, uint32_t *, uint32_t *, uint32_t *) { return false; }
+__attribute__((weak, visibility("hidden"))) void qvanise_scanout_released(void) {}
+__attribute__((weak, visibility("hidden"))) uint32_t qvanise_scanout_waits[7];
+__attribute__((weak, visibility("hidden"))) void qvanise_set_dpu_scanout_slot(unsigned int, uint64_t) {}
+__attribute__((weak, visibility("hidden"))) bool qvanise_surface_fences(const void *, unsigned int, uint32_t *, uint32_t *, uint32_t *) { return false; }
+__attribute__((weak, visibility("hidden"))) void qvanise_touch_power_connected(bool) {}
+__attribute__((weak, visibility("hidden"))) bool qvanise_ubwc_companion_matches(uint64_t, const void *, bool) { return false; }
+__attribute__((weak, visibility("hidden"))) uint32_t qvanise_ubwc_table_stats[6];
+}
+__attribute__((weak, visibility("hidden"))) void qvanise_bl_svc_init_default(void) __asm__("__GLOBAL__sub_I_PadBacklightService.cpp");
+void qvanise_bl_svc_init_default(void) {}
+
+__attribute__((weak, visibility("hidden"))) uint32_t padUpdateQupSerialVotes(volatile uint32_t *reg, uint32_t mask, uint32_t value)
+{
+    (void)reg; (void)mask; (void)value;
+    return UINT32_MAX;
+}
+''')
+    namespace["compile_cpp"](weak_defaults, out / "stage2-weak-defaults.o")
+    objects.append(out / "stage2-weak-defaults.o")
     subprocess.run(["xcrun", "ar", "rcs", archive, *objects], check=True)
     board_source = TREE / "kits/qvanise/PadLegacyDisplay.cpp"
     tracked_sources = [board_source, TREE / "scripts/build_pad_display.py", display_abi_path]
