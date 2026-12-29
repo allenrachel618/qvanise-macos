@@ -226,9 +226,9 @@ public:
     # upstream macro/name, which build-xnu-4k-baseline.sh leaves at 0 for this board.
     # Point the call site at the board's qvanise_pmgr_run / XNU_QVANISE_PMGR (enabled
     # via XNU_EXTRA_CFLAGS) and invalidate the stale object so it is recompiled.
-    bsd_source = TREE / "bsd/kern/bsd_init.c"
+    bsd_source = TREE / ".cache/xnu-work/bsd/kern/bsd_init.c"
     if not bsd_source.is_file():
-        raise SystemExit("Missing tree bsd/kern/bsd_init.c for PMGR hook")
+        raise SystemExit("Missing tree .cache/xnu-work/bsd/kern/bsd_init.c for PMGR hook")
     bsd_text = bsd_source.read_text()
     legacy_macro = "XNU_SHE" + "NG_PMGR"
     legacy_fn = "s" + "heng_pmgr_run"

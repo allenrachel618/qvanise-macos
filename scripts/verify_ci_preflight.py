@@ -521,6 +521,7 @@ check('extra_flags += " -DXNU_QVANISE_PMGR=1"' in storage_kernel_script
       and 'libQvanisePlatformPower.a' in storage_kernel_script,
       "storage kernel config links qvanise PMGR archive and defines XNU_QVANISE_PMGR")
 check('replace(legacy_macro, "XNU_QVANISE_PMGR")' in pmgr_build_script
+      and ".cache/xnu-work/bsd/kern/bsd_init.c" in pmgr_build_script
       and "bsd_init.o" in pmgr_build_script,
       "PMGR builder rewires bsd_init.c to qvanise_pmgr_run and invalidates bsd_init.o")
 
