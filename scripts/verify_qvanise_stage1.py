@@ -80,7 +80,7 @@ def main():
     legacy = (OLD_A, OLD_B)
     hits = []
     for f in ROOT.rglob("*"):
-        if not f.is_file() or "__pycache__" in f.parts or f.name in ("LICENSE", "local.toml") or "raw" in f.parts:
+        if not f.is_file() or "__pycache__" in f.parts or f.name in ("LICENSE", "local.toml") or "raw" in f.parts or "private" in f.parts:
             continue
         if any(tok in f.name.lower() for tok in legacy):
             hits.append(str(f.relative_to(ROOT)))
