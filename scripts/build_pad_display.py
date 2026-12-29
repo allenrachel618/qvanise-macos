@@ -52,7 +52,18 @@ def main():
     # The original user client tests byte 0x8c before dispatching setAPIPowerState.
     # The donor display enables it in start_hardware after accepting scanout.
     fam_base = int(abi["family_text"][0], 16)
-    if (entry.read(0xfffffe00086c9da8, 8) != bytes.fromhex("2800805268320239")
+    # The shimmed address differs between the 26C5035r and 26C62 user clients;
+    # locate the unique capability test inside the oracle's __TEXT_EXEC text.
+    exec_text = next(section for section in entry.sections
+                     if section["segment"] == "__TEXT_EXEC" and section["name"] == "__text")
+    text = entry.read(exec_text["va"], exec_text["size"])
+    capability = bytes.fromhex("2800805268320239")
+    capability_hits = []
+    at = text.find(capability)
+    while at >= 0:
+        capability_hits.append(exec_text["va"] + at)
+        at = text.find(capability, at + 1)
+    if (len(capability_hits) != 1
             or original_family.read(fam_base + 0x7d70, 8) != bytes.fromhex("08304239e8020036")):
         raise SystemExit("Review the original macOS framebuffer API-power capability")
     if (original_family.read(fam_base + 0x1ee0c, 4) != bytes.fromhex("a8d661b9")
