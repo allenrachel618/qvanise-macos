@@ -1371,6 +1371,13 @@ QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall_capture_status = 0;
 QVANISE_STAGE1_WEAK volatile int native_gpu_addon_stage = 0;
 QVANISE_STAGE1_WEAK volatile int native_owner_root_accepted = 0;
 QVANISE_STAGE1_WEAK volatile int native_owner_root_mount_device = -1;
+QVANISE_STAGE1_WEAK void (*arm64_platform_sleep_hook)(boolean_t) = 0;
+QVANISE_STAGE1_WEAK void (*arm64_platform_idle_resume_hook)(int, boolean_t) = 0;
+QVANISE_STAGE1_WEAK void armcpu_emergency_reset(uint32_t eoi, bool hasEoi) { (void)eoi; (void)hasEoi; for (;;) { __asm__ volatile("wfe" ::: "memory"); } }
+QVANISE_STAGE1_WEAK unsigned armcpu_pad_sgi_probe(char *out, unsigned size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK volatile uint32_t armcpu_pad_spi_ipi_config = 0;
+QVANISE_STAGE1_WEAK uint32_t armcpu_sleep_get_wake_after(void) { return 0; }
+QVANISE_STAGE1_WEAK void armcpu_sleep_set_wake_after(uint32_t seconds) { (void)seconds; }
 #undef QVANISE_STAGE1_WEAK
 extern uint32_t qvanise_direct_latches __attribute__((weak_import));
 

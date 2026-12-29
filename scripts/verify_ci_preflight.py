@@ -259,6 +259,9 @@ check("native_owner_root_accepted" in kernel_support and "native_owner_root_moun
 check(all(name in kernel_support for name in ("native_legacy_stage", "native_adreno_stall_capture_status",
         "armcpu_wdt_armed", "armcpu_spi_set_1ofn", "native_gpu_addon_stage")),
       "kernel support carries weak Stage-1 fallbacks for the display/GPU and ArmCpu diagnostic hooks")
+check(all(name in kernel_support for name in ("arm64_platform_sleep_hook", "armcpu_emergency_reset",
+        "armcpu_pad_sgi_probe", "armcpu_sleep_get_wake_after", "armcpu_sleep_set_wake_after")),
+      "kernel support carries weak Stage-1 fallbacks for the ArmCpu sleep/reset hooks")
 check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
       "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
 package_kernel_support = (DEVICE / "package/KernelSupport.c").read_text()
