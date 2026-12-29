@@ -15,11 +15,11 @@ direct_ufs = os.environ.get("UNIXNU_PAD_DIRECT_UFS") == "1"
 geni_spi = (tree / "drivers/QcomGeniSpi").resolve()
 view = tree / "build/qvanise-storage-device"
 (view / "drivers").mkdir(parents=True, exist_ok=True)
-ufs_source = tree / "drivers/QvaniseUfs"
+ufs_source = tree / "drivers/ShengUfs"
 if direct_ufs:
     # The source view is generated per build. Keep the pinned source untouched.
     ufs_source = tree / "build/qvanise-direct-ufs/QvaniseUfs"
-    shutil.copytree(tree / "drivers/QvaniseUfs", ufs_source, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(tree / "drivers/ShengUfs", ufs_source, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
     root_layout = ufs_source / "RootLayout.h"
     layout_source = root_layout.read_text()
     layout_changes = {
