@@ -86,7 +86,7 @@ jobs:
           done
           test -f device/local.toml
           test -f device/private/evidence/manifest.json
-          python3 scripts/qvanise_build_preflight.py >/dev/null
+          python3 device/scripts/qvanise_build_preflight.py >/dev/null
 
       - uses: actions/setup-python@v5
         with:

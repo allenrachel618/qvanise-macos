@@ -73,8 +73,8 @@ for attempt in 1 2 3; do
   echo "push attempt $attempt failed; retrying with HTTP/1.1..."
 done
 if [ "$PUSH_OK" -ne 1 ]; then
-  echo "ERROR: git push failed after 3 attempts" >&2
-  exit 1
+  echo "git push transport unstable; falling back to api.github.com REST push..."
+  python3 "$WORK/scripts/push_via_api.py" || { echo "ERROR: API push failed" >&2; exit 1; }
 fi
 cd "$WORK"
 git check-ignore -q local.toml && echo "privacy gate: local.toml ignored OK"
