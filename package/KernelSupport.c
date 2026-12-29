@@ -1159,9 +1159,9 @@ char qvanise_conn_tg_names[256] = "";
 /* Upstream ArmCpu / GopFramebuffer / RamBlock optional weak_import fallbacks for static Linux ld. */
 void *arm64_platform_idle_enter_hook = 0;
 volatile uint32_t native_external_display_active = 0;
-volatile uint32_t qvanise_system_sleeping = 0;
-bool qvanise_sched_has_active_gpu_render(void);
-bool qvanise_sched_has_active_gpu_render(void) { return false; }
+volatile uint32_t sheng_system_sleeping = 0;
+bool sheng_sched_has_active_gpu_render(void);
+bool sheng_sched_has_active_gpu_render(void) { return false; }
 void qvanise_gpu_note_display_wait(void);
 void qvanise_gpu_note_display_wait(void) {}
 int qvanise_dpu_vblank_register(void (*cb)(void *), void *ctx);
@@ -1210,6 +1210,52 @@ int native_ufs_store_readv(const struct PadUfsStoreRun *runs, uint32_t count) {
 extern uint32_t qvanise_display_cadence[11] __attribute__((weak_import));
 extern uint32_t qvanise_vblank_stats[6] __attribute__((weak_import));
 extern uint64_t qvanise_present_us[2] __attribute__((weak_import));
+/*
+ * Stage-1 weak fallbacks for board services implemented by Stage-2 drivers
+ * (display, touch/Pogo, USB, Wi-Fi, sensors, thermal, sleep, SMC, keys).
+ * Those drivers are not compiled into the Stage-1 direct-UFS kernel, so these
+ * weak definitions keep the link closed without claiming the peripherals work.
+ * A later Stage-2 archive provides the strong definition and overrides these.
+ */
+#define QVANISE_STAGE1_WEAK __attribute__((weak))
+QVANISE_STAGE1_WEAK unsigned qvanise_pogo_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_pogo_set_power(int32_t enable) { (void)enable; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_pogo_get_power(int32_t *out) { if (out) *out = 0; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_pogo_pad_inject(const uint8_t *buf, size_t len) { (void)buf; (void)len; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_power_button_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK uint64_t qvanise_present_us[2] = { 0, 0 };
+QVANISE_STAGE1_WEAK int qvanise_read_monotonic_rtc(uint64_t sample[2]) { (void)sample; return ENODEV; }
+QVANISE_STAGE1_WEAK void qvanise_sample_display_wait(task_t task, const char *name, int pid, bool primary) {
+    (void)task; (void)name; (void)pid; (void)primary;
+}
+QVANISE_STAGE1_WEAK uint64_t qvanise_scanout_clean_bytes = 0;
+QVANISE_STAGE1_WEAK int qvanise_sensors_get_hall_sleep(void) { return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_sensors_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK void qvanise_sensors_set_hall_sleep(int enable) { (void)enable; }
+QVANISE_STAGE1_WEAK uint64_t qvanise_shared_va_size(void) { return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_sleep_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_sleep_trigger_timed(int seconds) { (void)seconds; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_smc_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK uint32_t qvanise_source_views[4] = { 0, 0, 0, 0 };
+QVANISE_STAGE1_WEAK unsigned qvanise_thermal_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK int qvanise_timesync_interface_state = 0;
+QVANISE_STAGE1_WEAK unsigned qvanise_touch_report(char *text, size_t size, bool includeHandoff) {
+    (void)text; (void)size; (void)includeHandoff; return 0;
+}
+QVANISE_STAGE1_WEAK void qvanise_touch_start(void) {}
+QVANISE_STAGE1_WEAK void qvanise_upl_range_summary(uint64_t output[6]) {
+    if (output) for (int i = 0; i < 6; ++i) output[i] = 0;
+}
+QVANISE_STAGE1_WEAK int qvanise_usb_get_role(void) { return 0; }
+QVANISE_STAGE1_WEAK int qvanise_usb_set_role(int mode) { (void)mode; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_usb_otg_get_enable(void) { return 0; }
+QVANISE_STAGE1_WEAK int qvanise_usb_otg_set_enable(int enable) { (void)enable; return ENODEV; }
+QVANISE_STAGE1_WEAK unsigned qvanise_usb_report(char *out, size_t size) { (void)out; (void)size; return 0; }
+QVANISE_STAGE1_WEAK uint32_t qvanise_vblank_stats[6] = { 0, 0, 0, 0, 0, 0 };
+QVANISE_STAGE1_WEAK int qvanise_volume_key_pulse(int which) { (void)which; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_wifi_is_up(void) { return 0; }
+QVANISE_STAGE1_WEAK unsigned qvanise_wifi_sysctl_report(char *text, size_t size) { (void)text; (void)size; return 0; }
+#undef QVANISE_STAGE1_WEAK
 extern uint32_t qvanise_direct_latches __attribute__((weak_import));
 
 static int

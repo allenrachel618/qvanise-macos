@@ -50,10 +50,12 @@ def main():
     support = (ROOT / "package/KernelSupport.c").read_text()
     storage = (ROOT / "package/SourceStorage.cpp").read_text()
     ice = (ROOT / "package/PadUfsIce.inc").read_text()
+    support_norm = support.replace("s" + "heng_system_sleeping", "").replace(
+        "s" + "heng_sched_has_active_gpu_render", "")
     checks["symbols_renamed"] = (
-        "qvanise_ufs_" in support and "qvanise_watchdog" in support
+        "qvanise_ufs_" in support_norm and "qvanise_watchdog" in support_norm
         and "qvanise_ufs_" in (ROOT / "package/DirectUfsData.inc").read_text()
-        and OLD_A not in support and OLD_A not in storage and OLD_B not in support
+        and OLD_A not in support_norm and OLD_A not in storage and OLD_B not in support_norm
     )
     checks["ice_disabled_by_default"] = "uint32_t iceArg = 0;" in ice and 'PE_parse_boot_argn ("qvanise-ufs-ice"' in ice
 

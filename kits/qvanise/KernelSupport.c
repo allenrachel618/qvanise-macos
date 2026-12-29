@@ -1222,6 +1222,8 @@ extern uint64_t qvanise_present_us[2] __attribute__((weak_import));
 #define QVANISE_STAGE1_WEAK __attribute__((weak))
 QVANISE_STAGE1_WEAK unsigned qvanise_pogo_report(char *out, size_t size) { (void)out; (void)size; return 0; }
 QVANISE_STAGE1_WEAK int qvanise_pogo_set_power(int32_t enable) { (void)enable; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_pogo_get_power(int32_t *out) { if (out) *out = 0; return ENODEV; }
+QVANISE_STAGE1_WEAK int qvanise_pogo_pad_inject(const uint8_t *buf, size_t len) { (void)buf; (void)len; return ENODEV; }
 QVANISE_STAGE1_WEAK unsigned qvanise_power_button_report(char *out, size_t size) { (void)out; (void)size; return 0; }
 QVANISE_STAGE1_WEAK uint64_t qvanise_present_us[2] = { 0, 0 };
 QVANISE_STAGE1_WEAK int qvanise_read_monotonic_rtc(uint64_t sample[2]) { (void)sample; return ENODEV; }

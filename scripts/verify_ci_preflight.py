@@ -256,6 +256,13 @@ check("QVANISE_STAGE1_WEAK" in kernel_support
       "kernel support carries weak Stage-1 fallbacks for Stage-2 board services")
 check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
       "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
+package_kernel_support = (DEVICE / "package/KernelSupport.c").read_text()
+kit_kernel_support = kernel_support.split("\n", 2)[2] if kernel_support.startswith("// qvanise kernel-support") else kernel_support
+check(package_kernel_support == kit_kernel_support,
+      "package/KernelSupport.c and kits/qvanise/KernelSupport.c stay byte-identical")
+check("qvanise_pogo_get_power(int32_t *out) {" in package_kernel_support
+      and "qvanise_pogo_pad_inject(const uint8_t *buf, size_t len) {" in package_kernel_support,
+      "package KernelSupport defines the Pogo weak fallbacks used by its own sysctls")
 direct_data = (DEVICE / "package/DirectUfsData.inc").read_text()
 check(direct_data.count("if (n > 0 && static_cast<size_t> (n) < size && __atomic_load_n (&gPadPoisonCaptured") == 1
       and (DEVICE / "package/PadDpuWbMap.inc").is_file(),
