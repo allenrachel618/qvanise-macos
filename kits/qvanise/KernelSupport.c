@@ -1337,6 +1337,42 @@ QVANISE_STAGE1_WEAK uint32_t qvanise_scanout_clean_frames[3] = { 0, 0, 0 };
 QVANISE_STAGE1_WEAK uint64_t qvanise_stall_job[12] = { 0 };
 QVANISE_STAGE1_WEAK uint64_t qvanise_swap_history_skipped = 0;
 QVANISE_STAGE1_WEAK uint64_t qvanise_swap_queue[5] = { 0, 0, 0, 0, 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t armcpu_wdt_armed = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t armcpu_wdt_cpu0_check = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t armcpu_wdt_freq = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t armcpu_wdt_reset_started = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_last_pet_cnt = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_arm_deadline = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_panic_cnt = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_gpu_reset_cnt = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_cpu0_cnt = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t armcpu_wdt_core_cnt[8] = { 0 };
+QVANISE_STAGE1_WEAK int armcpu_spi_set_1ofn(uint32_t intid, uint64_t *router) { (void)intid; (void)router; return 0xE00002C7; }
+QVANISE_STAGE1_WEAK int armcpu_spi_route_core(uint32_t intid, uint32_t core, uint8_t priority, uint64_t *router, uint32_t *state) { (void)intid; (void)core; (void)priority; (void)router; (void)state; return 0xE00002C7; }
+QVANISE_STAGE1_WEAK void armcpu_wdt_ping_core(uint32_t core) { (void)core; }
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_stage = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_frame_count = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_retirement_calls = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t native_legacy_copy_n = 0;
+QVANISE_STAGE1_WEAK volatile uint64_t native_legacy_copy_last = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_formats[10] = { 0 };
+QVANISE_STAGE1_WEAK volatile int native_legacy_client_pid = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_swap_validation_calls = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_swap_validation_reason = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_prepare_calls = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_transfer_calls = 0;
+QVANISE_STAGE1_WEAK volatile int native_legacy_transfer_status = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_ring_cap = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_direct[14] = { 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t native_legacy_panel_off = 0;
+QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall[24] = { 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall_ring[10] = { 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall_mem[59] = { 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall_find[14] = { 0 };
+QVANISE_STAGE1_WEAK volatile uint32_t native_adreno_stall_capture_status = 0;
+QVANISE_STAGE1_WEAK volatile int native_gpu_addon_stage = 0;
+QVANISE_STAGE1_WEAK volatile int native_owner_root_accepted = 0;
+QVANISE_STAGE1_WEAK volatile int native_owner_root_mount_device = -1;
 #undef QVANISE_STAGE1_WEAK
 extern uint32_t qvanise_direct_latches __attribute__((weak_import));
 

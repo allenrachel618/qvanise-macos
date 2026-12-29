@@ -254,6 +254,11 @@ check("QVANISE_STAGE1_WEAK" in kernel_support
       and "qvanise_pogo_report" in kernel_support and "qvanise_wifi_sysctl_report" in kernel_support
       and "qvanise_shared_va_size" in kernel_support and "qvanise_upl_range_summary" in kernel_support,
       "kernel support carries weak Stage-1 fallbacks for Stage-2 board services")
+check("native_owner_root_accepted" in kernel_support and "native_owner_root_mount_device" in kernel_support,
+      "kernel support carries weak Stage-1 fallbacks for the owner-root globals")
+check(all(name in kernel_support for name in ("native_legacy_stage", "native_adreno_stall_capture_status",
+        "armcpu_wdt_armed", "armcpu_spi_set_1ofn", "native_gpu_addon_stage")),
+      "kernel support carries weak Stage-1 fallbacks for the display/GPU and ArmCpu diagnostic hooks")
 check('CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in (DEVICE / "configs/qvanise_macos_defconfig").read_text(),
       "defconfig selects the source crypto provider that defines source_corecrypto14 symbols")
 package_kernel_support = (DEVICE / "package/KernelSupport.c").read_text()
