@@ -67,12 +67,14 @@ if direct_ufs:
         "  uint32_t doorbell () { seen = hostCompletionCount (slot.index); return (read32 (gHost.hc, 0x58) & slot.bit) ? 1U : 0U; }":
             '  uint32_t doorbell () { seen = hostCompletionCount (slot.index); return padMcqActive () ? padMcqPollSlot (slot.index) : ((read32 (gHost.hc, 0x58) & slot.bit) ? 1U : 0U); }',
         "  uint32_t completedOcs () {\n"
-        "    if (!gListUncached) cacheInvalidate (reinterpret_cast<const uint8_t *> (reinterpret_cast<uintptr_t> (slot.utrd) & ~uintptr_t (63)), 64);\n"
+        "    if (gUfsCoherent) ufsCoherentAcquire ();\n"
+        "    else if (!gListUncached) cacheInvalidate (reinterpret_cast<const uint8_t *> (reinterpret_cast<uintptr_t> (slot.utrd) & ~uintptr_t (63)), 64);\n"
         "    return *reinterpret_cast<volatile uint32_t *> (slot.utrd + 8) & 0xff;\n"
         "  }":
             "  uint32_t completedOcs () {\n"
             "    if (padMcqActive ()) return padMcqSlotOcs (slot.index);\n"
-            "    if (!gListUncached) cacheInvalidate (reinterpret_cast<const uint8_t *> (reinterpret_cast<uintptr_t> (slot.utrd) & ~uintptr_t (63)), 64);\n"
+            "    if (gUfsCoherent) ufsCoherentAcquire ();\n"
+            "    else if (!gListUncached) cacheInvalidate (reinterpret_cast<const uint8_t *> (reinterpret_cast<uintptr_t> (slot.utrd) & ~uintptr_t (63)), 64);\n"
             "    return *reinterpret_cast<volatile uint32_t *> (slot.utrd + 8) & 0xff;\n"
             "  }",
         "static IOReturn hostIssue (":
@@ -81,13 +83,17 @@ if direct_ufs:
             "static unsigned hostBuildPrdsToTable (const void *buffer, uint64_t bytes, uint32_t *table);\n"
             "static IOReturn hostIssue (",
         "  if (read32 (gHost.hc, 0x58) & slot.bit) {\n"
-        "    gHost.poisoned = true;\n"
-        "    gHost.ready = false;\n"
+        "    if (quarantine) {\n"
+        "      gHost.poisoned = true;\n"
+        "      gHost.ready = false;\n"
+        "    }\n"
         "    return recordTransport (kIOReturnBusy, *ocs);\n"
         "  }":
             "  if (padMcqActive () ? padMcqSlotBusy (slot.index) : ((read32 (gHost.hc, 0x58) & slot.bit) != 0U)) {\n"
-            "    gHost.poisoned = true;\n"
-            "    gHost.ready = false;\n"
+            "    if (quarantine) {\n"
+            "      gHost.poisoned = true;\n"
+            "      gHost.ready = false;\n"
+            "    }\n"
             "    return recordTransport (kIOReturnBusy, *ocs);\n"
             "  }",
         "  uint8_t *utrd = slot.utrd;\n"
@@ -119,26 +125,60 @@ if direct_ufs:
             "    uint32_t *words = reinterpret_cast<uint32_t *> (slot.utrd);\n"
             "    for (unsigned index = 0; index < 8; index++) words[index] = w[index];\n"
             "  }",
-        "  if (!gListUncached) cacheCivac (slot.utrd, 32);":
-            "  if (!padMcqActive () && !gListUncached) cacheCivac (slot.utrd, 32);",
-        "  if (dataBytes) cacheCivac (prds ? buffer : slot.data, dataBytes);":
-            "  if (dataBytes && buffer != kUfsExternalCache) cacheCivac (prds ? buffer : slot.data, dataBytes);",
+        "  if (!gListUncached && !gUfsCoherent) cacheCivac (slot.utrd, 32);":
+            "  if (!padMcqActive () && !gListUncached && !gUfsCoherent) cacheCivac (slot.utrd, 32);",
+        "  if (gUfsCoherent || gUfsProbing) {\n"
+        "    ufsCoherentRelease ();\n"
+        "  } else if (dataBytes) {\n"
+        "    const void *target = prds ? buffer : slot.data;\n"
+        "    if (direction == 1) cacheClean (target, dataBytes);\n"
+        "    else cacheCivac (target, dataBytes);\n"
+        "  }":
+            "  if (gUfsCoherent || gUfsProbing) {\n"
+            "    ufsCoherentRelease ();\n"
+            "  } else if (dataBytes && buffer != kUfsExternalCache) {\n"
+            "    const void *target = prds ? buffer : slot.data;\n"
+            "    if (direction == 1) cacheClean (target, dataBytes);\n"
+            "    else cacheCivac (target, dataBytes);\n"
+            "  }",
         "  hostWrite (0x58, slot.bit);":
             "  if (padMcqActive ()) padMcqSubmit (slot.index, w); else hostWrite (0x58, slot.bit);",
         "  if (read32 (gHost.hc, 0x58) & slot.bit) {\n"
-        "    gHost.poisoned = true;\n"
-        "    gHost.ready = false;\n"
+        "    if (quarantine) {\n"
+        "      gHost.poisoned = true;\n"
+        "      gHost.ready = false;\n"
+        "    }\n"
         "    recordTransport (kIOReturnBusy, 15);\n"
         "    return false;\n"
         "  }":
             "  if (padMcqActive () ? padMcqSlotBusy (slot.index) : ((read32 (gHost.hc, 0x58) & slot.bit) != 0U)) {\n"
-            "    gHost.poisoned = true;\n"
-            "    gHost.ready = false;\n"
+            "    if (quarantine) {\n"
+            "      gHost.poisoned = true;\n"
+            "      gHost.ready = false;\n"
+            "    }\n"
             "    recordTransport (kIOReturnBusy, 15);\n"
             "    return false;\n"
             "  }",
-        "  if (dataBytes && direction != 1) cacheInvalidate (buffer ? buffer : slot.data, dataBytes);":
-            "  if (dataBytes && direction != 1 && buffer != kUfsExternalCache) cacheInvalidate (buffer ? buffer : slot.data, dataBytes);",
+        "  if (gUfsCoherent) {\n"
+        "    ufsCoherentAcquire ();\n"
+        "  } else {\n"
+        "    cacheInvalidate (slot.ucd, kPrdtOffset);\n"
+        "    if (gUfsProbing) {\n"
+        "      ufsCoherentAcquire ();\n"
+        "    } else if (dataBytes && direction != 1) {\n"
+        "      cacheInvalidate (buffer ? buffer : slot.data, dataBytes);\n"
+        "    }\n"
+        "  }":
+            "  if (gUfsCoherent) {\n"
+            "    ufsCoherentAcquire ();\n"
+            "  } else {\n"
+            "    cacheInvalidate (slot.ucd, kPrdtOffset);\n"
+            "    if (gUfsProbing) {\n"
+            "      ufsCoherentAcquire ();\n"
+            "    } else if (dataBytes && direction != 1 && buffer != kUfsExternalCache) {\n"
+            "      cacheInvalidate (buffer ? buffer : slot.data, dataBytes);\n"
+            "    }\n"
+            "  }",
         "  if (dataBytes) {\n"
         "    uint32_t *table = reinterpret_cast<uint32_t *> (slot.ucd + kPrdtOffset);\n"
         "    uint64_t sum = 0;\n"
@@ -173,59 +213,7 @@ if direct_ufs:
             "      if (sum != dataBytes) return kIOReturnBadArgument;\n"
             "    }\n"
             "  }",
-        "static unsigned hostBuildPrds (const void *buffer, uint64_t bytes, UfsPrd *prd)\n"
-        "{\n"
-        "  if (!gZeroCopy || (reinterpret_cast<uintptr_t> (buffer) & 4095) || !bytes || (bytes & 4095) || bytes > kXferMax) return 0;\n"
-        "  unsigned count = 0;\n"
-        "  for (uint64_t at = 0; at < bytes; at += 4096) {\n"
-        "    const uint64_t address = hostDmaAddress (static_cast<const uint8_t *> (buffer) + at);\n"
-        "    if (!address || (address & 4095)) return 0;\n"
-        "    if (count && prd[count - 1].addr + prd[count - 1].bytes == address && prd[count - 1].bytes + 4096 <= kPrdMax) {\n"
-        "      prd[count - 1].bytes += 4096;\n"
-        "    } else {\n"
-        "      if (count == kMaxPrds) return 0;\n"
-        "      prd[count].addr = address; prd[count].bytes = 4096; ++count;\n"
-        "    }\n"
-        "  }\n"
-        "  return count;\n"
-        "}\n\n"
-        "// Read `blocks` 4096-byte blocks of LUN `lun` starting at `lba` into dst: one command of up to kXferMax straight into dst when it\n"
-        "// qualifies for zero copy, else commands of up to kDataMax through the slot's data area.\n"
-        "static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *dst)\n"
-        "{\n"
-        "  if (!gHost.ready || !dst || !blocks || lba > 0xffffffffULL - (blocks - 1)) {\n"
-        "    return kIOReturnBadArgument;\n"
-        "  }\n"
-        "  UfsPrd prd[kMaxPrds];\n"
-        "  const unsigned prds = blocks <= kXferMax / 4096 ? hostBuildPrds (dst, uint64_t (blocks) * 4096, prd) : 0;\n"
-        "  if (!prds && blocks > kDataMax / 4096) {\n"
-        "    // Beyond one command: pieces of kXferMax (each tried for zero copy again), or of kDataMax through the data area.\n"
-        "    const uint32_t step = blocks > kXferMax / 4096 ? kXferMax / 4096 : kDataMax / 4096;\n"
-        "    for (uint32_t done = 0; done < blocks; done += step) {\n"
-        "      const uint32_t chunk = blocks - done > step ? step : blocks - done;\n"
-        "      IOReturn status = hostRead4k (lun, lba + done, chunk, static_cast<uint8_t *> (dst) + uint64_t (done) * 4096);\n"
-        "      if (status != kIOReturnSuccess) return status;\n"
-        "    }\n"
-        "    return kIOReturnSuccess;\n"
-        "  }\n"
-        "  bool pooled;\n"
-        "  const UfsSlot slot = hostSlotTake (&pooled);\n"
-        "  gRootDiagnostic.lba = lba;\n"
-        "  __atomic_fetch_add (prds ? &gDirectCommands : &gStagedCommands, 1, __ATOMIC_RELAXED);\n"
-        "  uint8_t cdb[10] = { 0x28, 0, uint8_t (lba >> 24), uint8_t (lba >> 16), uint8_t (lba >> 8), uint8_t (lba),\n"
-        "                      0, uint8_t (blocks >> 8), uint8_t (blocks), 0 };\n"
-        "  uint32_t scsi = 0;\n"
-        "  IOReturn status;\n"
-        "  for (unsigned attempt = 0;; ++attempt) {\n"
-        "    status = hostScsiDir (slot, lun, cdb, 10, 2, blocks * 4096U, 1000000, &scsi, prds ? prd : nullptr, prds, prds ? dst : nullptr);\n"
-        "    if (!hostRetryable (status, scsi, attempt)) break;\n"
-        "  }\n"
-        "  if (status == kIOReturnSuccess && !prds) {\n"
-        "    memcpy (dst, slot.data, blocks * 4096U);\n"
-        "  }\n"
-        "  hostSlotGive (slot, pooled);\n"
-        "  return status;\n"
-        "}":
+        "static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *dst)\n{":
             "static unsigned hostBuildPrdsToTable (const void *buffer, uint64_t bytes, uint32_t *table)\n"
             "{\n"
             "  if (!gZeroCopy || (reinterpret_cast<uintptr_t> (buffer) & 4095) || !bytes || (bytes & 4095) || bytes > kXferMax) return 0;\n"
@@ -253,112 +241,17 @@ if direct_ufs:
             "  }\n"
             "  return count;\n"
             "}\n\n"
-            "// Read `blocks` 4096-byte blocks of LUN `lun` starting at `lba` into dst: iterative (QvaniseUfs PR #22, no stack PRD array/recursion).\n"
-            "static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *dst)\n"
-            "{\n"
-            "  if (!gHost.ready || !dst || !blocks || lba > 0xffffffffULL - (blocks - 1)) {\n"
-            "    return kIOReturnBadArgument;\n"
-            "  }\n"
-            "  uint32_t done = 0;\n"
-            "  while (done < blocks) {\n"
-            "    const uint32_t rem = blocks - done;\n"
-            "    uint32_t chunk = rem > kXferMax / 4096 ? kXferMax / 4096 : rem;\n"
-            "    uint8_t *curDst = static_cast<uint8_t *> (dst) + uint64_t (done) * 4096;\n"
-            "    unsigned prds = hostBuildPrdsToTable (curDst, uint64_t (chunk) * 4096, nullptr);\n"
-            "    if (!prds && chunk > kDataMax / 4096) {\n"
-            "      chunk = kDataMax / 4096;\n"
-            "      prds = hostBuildPrdsToTable (curDst, uint64_t (chunk) * 4096, nullptr);\n"
-            "    }\n"
-            "    const uint64_t curLba = lba + done;\n"
-            "    bool pooled;\n"
-            "    const UfsSlot slot = hostSlotTake (&pooled);\n"
-            "    gRootDiagnostic.lba = curLba;\n"
-            "    __atomic_fetch_add (prds ? &gDirectCommands : &gStagedCommands, 1, __ATOMIC_RELAXED);\n"
-            "    uint8_t cdb[10] = { 0x28, 0, uint8_t (curLba >> 24), uint8_t (curLba >> 16), uint8_t (curLba >> 8), uint8_t (curLba),\n"
-            "                        0, uint8_t (chunk >> 8), uint8_t (chunk), 0 };\n"
-            "    uint32_t scsi = 0;\n"
-            "    IOReturn status;\n"
-            "    for (unsigned attempt = 0;; ++attempt) {\n"
-            "      status = hostScsiDir (slot, lun, cdb, 10, 2, chunk * 4096U, 10000000, &scsi, nullptr, prds, prds ? curDst : nullptr);\n"
-            "      if (!hostRetryable (status, scsi, attempt)) break;\n"
-            "    }\n"
-            "    if (status == kIOReturnSuccess && !prds) {\n"
-            "      memcpy (curDst, slot.data, chunk * 4096U);\n"
-            "    }\n"
-            "    hostSlotGive (slot, pooled);\n"
-            "    if (status != kIOReturnSuccess) return status;\n"
-            "    done += chunk;\n"
-            "  }\n"
-            "  return kIOReturnSuccess;\n"
-            "}",
-        "// WRITE(10) of `blocks` 4096-byte blocks from src to lba on LUN 0; the range must lie inside one open window.\n"
-        "static IOReturn hostWrite4k (uint8_t lun, uint64_t lba, uint32_t blocks, const void *src, bool fua = false)\n"
-        "{\n"
-        "  if (!gHost.ready || !src || !blocks || blocks > kXferMax / 4096 || lun != 0 || !hostInWindow (lba, blocks)) {\n"
-        "    return kIOReturnBadArgument;\n"
-        "  }\n"
+            "static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *dst)\n{",
         "  UfsPrd prd[kMaxPrds];\n"
-        "  const unsigned prds = hostBuildPrds (src, uint64_t (blocks) * 4096, prd);\n"
-        "  if (!prds && blocks > kDataMax / 4096) {\n"
-        "    for (uint32_t done = 0; done < blocks; done += kDataMax / 4096) {\n"
-        "      const uint32_t chunk = blocks - done > kDataMax / 4096 ? kDataMax / 4096 : blocks - done;\n"
-        "      IOReturn status = hostWrite4k (lun, lba + done, chunk, static_cast<const uint8_t *> (src) + uint64_t (done) * 4096, fua);\n"
-        "      if (status != kIOReturnSuccess) return status;\n"
-        "    }\n"
-        "    return kIOReturnSuccess;\n"
-        "  }\n"
-        "  bool pooled;\n"
-        "  const UfsSlot slot = hostSlotTake (&pooled);\n"
-        "  gRootDiagnostic.lba = lba;\n"
-        "  __atomic_fetch_add (prds ? &gDirectCommands : &gStagedCommands, 1, __ATOMIC_RELAXED);\n"
-        "  if (!prds) memcpy (slot.data, src, blocks * 4096U);\n"
-        "  uint8_t cdb[10] = { 0x2a, uint8_t (fua ? 0x08 : 0), uint8_t (lba >> 24), uint8_t (lba >> 16), uint8_t (lba >> 8), uint8_t (lba),\n"
-        "                      0, uint8_t (blocks >> 8), uint8_t (blocks), 0 };\n"
-        "  uint32_t scsi = 0;\n"
-        "  IOReturn status;\n"
-        "  for (unsigned attempt = 0;; ++attempt) {\n"
-        "    status = hostScsiDir (slot, 0, cdb, 10, 1, blocks * 4096U, 2000000, &scsi, prds ? prd : nullptr, prds, prds ? src : nullptr);\n"
-        "    if (!hostRetryable (status, scsi, attempt)) break;\n"
-        "  }\n"
-        "  hostSlotGive (slot, pooled);\n"
-        "  return status;\n"
-        "}":
-            "// WRITE(10) of `blocks` 4096-byte blocks from src to lba on LUN 0; iterative (QvaniseUfs PR #22).\n"
-            "static IOReturn hostWrite4k (uint8_t lun, uint64_t lba, uint32_t blocks, const void *src, bool fua = false)\n"
-            "{\n"
-            "  if (!gHost.ready || !src || !blocks || blocks > kXferMax / 4096 || lun != 0 || !hostInWindow (lba, blocks)) {\n"
-            "    return kIOReturnBadArgument;\n"
-            "  }\n"
-            "  uint32_t done = 0;\n"
-            "  while (done < blocks) {\n"
-            "    const uint32_t rem = blocks - done;\n"
-            "    uint32_t chunk = rem;\n"
-            "    const uint8_t *curSrc = static_cast<const uint8_t *> (src) + uint64_t (done) * 4096;\n"
-            "    unsigned prds = hostBuildPrdsToTable (curSrc, uint64_t (chunk) * 4096, nullptr);\n"
-            "    if (!prds && chunk > kDataMax / 4096) {\n"
-            "      chunk = kDataMax / 4096;\n"
-            "      prds = hostBuildPrdsToTable (curSrc, uint64_t (chunk) * 4096, nullptr);\n"
-            "    }\n"
-            "    const uint64_t curLba = lba + done;\n"
-            "    bool pooled;\n"
-            "    const UfsSlot slot = hostSlotTake (&pooled);\n"
-            "    gRootDiagnostic.lba = curLba;\n"
-            "    __atomic_fetch_add (prds ? &gDirectCommands : &gStagedCommands, 1, __ATOMIC_RELAXED);\n"
-            "    if (!prds) memcpy (slot.data, curSrc, chunk * 4096U);\n"
-            "    uint8_t cdb[10] = { 0x2a, uint8_t (fua ? 0x08 : 0), uint8_t (curLba >> 24), uint8_t (curLba >> 16), uint8_t (curLba >> 8), uint8_t (curLba),\n"
-            "                        0, uint8_t (chunk >> 8), uint8_t (chunk), 0 };\n"
-            "    uint32_t scsi = 0;\n"
-            "    IOReturn status;\n"
-            "    for (unsigned attempt = 0;; ++attempt) {\n"
-            "      status = hostScsiDir (slot, 0, cdb, 10, 1, chunk * 4096U, 15000000, &scsi, nullptr, prds, prds ? curSrc : nullptr);\n"
-            "      if (!hostRetryable (status, scsi, attempt)) break;\n"
-            "    }\n"
-            "    hostSlotGive (slot, pooled);\n"
-            "    if (status != kIOReturnSuccess) return status;\n"
-            "    done += chunk;\n"
-            "  }\n"
-            "  return kIOReturnSuccess;\n"
-            "}",
+        "  const unsigned prds = blocks <= kXferMax / 4096 ? hostBuildPrds (dst, uint64_t (blocks) * 4096, prd) : 0;":
+            "  const unsigned prds = blocks <= kXferMax / 4096 ? hostBuildPrdsToTable (dst, uint64_t (blocks) * 4096, nullptr) : 0;",
+        "    status = hostScsiDir (slot, lun, cdb, 10, 2, blocks * 4096U, 10000000, &scsi, prds ? prd : nullptr, prds, prds ? dst : nullptr);":
+            "    status = hostScsiDir (slot, lun, cdb, 10, 2, blocks * 4096U, 10000000, &scsi, nullptr, prds, prds ? dst : nullptr);",
+        "  UfsPrd prd[kMaxPrds];\n"
+        "  const unsigned prds = hostBuildPrds (src, uint64_t (blocks) * 4096, prd);":
+            "  const unsigned prds = hostBuildPrdsToTable (src, uint64_t (blocks) * 4096, nullptr);",
+        "    status = hostScsiDir (slot, 0, cdb, 10, 1, blocks * 4096U, 15000000, &scsi, prds ? prd : nullptr, prds, prds ? src : nullptr);":
+            "    status = hostScsiDir (slot, 0, cdb, 10, 1, blocks * 4096U, 15000000, &scsi, nullptr, prds, prds ? src : nullptr);",
     }
     for old, new in commands_changes.items():
         if commands_source.count(old) != 1:
@@ -368,10 +261,13 @@ if direct_ufs:
     driver = ufs_source / "NativeUfs.cpp"
     driver_source = driver.read_text()
     dpu = driver_source.index("static void dpuEnable (")
-    table_start = driver_source.index("  (void) smmu;", dpu)
-    table_end = driver_source.index("  dpuClean (l1, bytes);", table_start)
-    driver_source = (driver_source[:table_start] + (device / "package/PadDpuTables.inc").read_text()
-                     + driver_source[table_end:])
+    if "  (void) smmu;" in driver_source[dpu:]:
+        table_start = driver_source.index("  (void) smmu;", dpu)
+        table_end = driver_source.index("  dpuClean (l1, bytes);", table_start)
+        driver_source = (driver_source[:table_start] + (device / "package/PadDpuTables.inc").read_text()
+                         + driver_source[table_end:])
+    else:
+        print("upstream-equivalent: PadDpuTables.inc (dpuEnable already owns its SMMU tables)")
     shutil.copyfile(device / "package/PadA750Dcvs.inc", ufs_source / "PadA750Dcvs.inc")
     shutil.copyfile(device / "package/PadA750JobPhases.inc", ufs_source / "PadA750JobPhases.inc")
     shutil.copyfile(device / "package/PadA750BlockCycles.inc", ufs_source / "PadA750BlockCycles.inc")
@@ -486,11 +382,11 @@ if direct_ufs:
             "  IOLockUnlock (gDpuLock);",
         '#include "SmmuTakeover.h"': '#include "SmmuTakeover.h"\n#include "PadUfsSmmu.h"\n'
             'extern "C" void native_ufs_pad_start_boot_trace(void);',
-        "  UfsSmmuPlan plan = planUfsSmmu (stream, dma, bytes, [smmu](unsigned offset) { return read32 (smmu, offset); });":
+        "  UfsSmmuPlan plan = planUfsSmmu (stream, dma, bytes, [smmu](unsigned offset) { return read32 (smmu, offset); }, startFromTop);":
             "  const auto readSmmu = [smmu](unsigned offset) { return read32 (smmu, offset); };\n"
             "  UfsSmmuPlan plan;\n"
             "  const bool inherited = padInheritUfsSmmu (stream, dma, bytes, readSmmu, plan);\n"
-            "  if (!inherited) plan = planUfsSmmu (stream, dma, bytes, readSmmu);",
+            "  if (!inherited) plan = planUfsSmmu (stream, dma, bytes, readSmmu, startFromTop);",
         "  const char *failure = configureUfsSmmu (plan, stream,":
             "  const char *failure = inherited ? nullptr : configureUfsSmmu (plan, stream,",
         "      hostEnableInterrupt ();":
@@ -645,10 +541,37 @@ if direct_ufs:
             "  native_ufs_pad_start_boot_trace();\n"
             "  gRootObjects = layout->objects;",
     }
+    # Upstream ShengUfs@31f953f already carries the caihong DPU/wait/bounce
+    # improvements; only apply the legacy exact-match when the old code is
+    # present, otherwise require the upstream-equivalent sentinel.
+    UPSTREAM_EQUIVALENT = {
+        "constexpr uint32_t kDpuWindow = 0x10000000U, kDpuSlots = 4,":
+            "constexpr uint32_t kDpuWindow = kDpuSmmuWindow, kDpuSlots = kDpuSmmuSlots;",
+        "static bool dpuTlbFlush (uintptr_t cb)":
+            "static bool dpuTlbFlushRange (uintptr_t cb, uint32_t iova, uint32_t pages)",
+        "    if (scanout && found != 0xffffffffU && bank < banks":
+            "gDpuColdBind = false;",
+        "write32 (cb, 0x10, 5U | (7U << 15));":
+            "const uint32_t tcr2Val = (outputSize < 5U ? outputSize : 5U) | (7U << 15);",
+        "  if (!gDpuTables || slot >= kDpuSlots || count > kDpuSlotBytes / 4096) return 0;":
+            "const bool synced = dpuTlbFlushRange (gDpuCb, iova, touchPages);",
+        "static IOReturn recordTransport (IOReturn result, uint32_t ocs)\n":
+            "static volatile uint32_t gPoisonLatched = 0;",
+        "  const UfsWaitStep step = ufsWaitStep (":
+            "const uint64_t effSpin = ufsAdaptiveSpinTicks (",
+        "  static constexpr unsigned kBounces = 4;":
+            "  static constexpr unsigned kBounces = 16;",
+    }
     for old, new in changes.items():
-        if driver_source.count(old) != 1:
-            raise SystemExit(f"Review the changed UFS block adapter at {old}")
-        driver_source = driver_source.replace(old, new)
+        count = driver_source.count(old)
+        if count == 1:
+            driver_source = driver_source.replace(old, new)
+            continue
+        sentinel = next((v for k, v in UPSTREAM_EQUIVALENT.items() if old.startswith(k)), None)
+        if count == 0 and sentinel and sentinel in driver_source:
+            print(f"upstream-equivalent: {old.splitlines()[0][:80]}")
+            continue
+        raise SystemExit(f"Review the changed UFS block adapter at {old}")
     additions = [device / "package" / name for name in
                  ("PadDpuWbMap.inc", "PadUfsMcq.inc", "PadUfsIce.inc", "DirectUfsData.inc", "PadA750ClockObserve.inc", "PadA750SmmuObserve.inc",
                   "PadA750GmuClocks.inc", "PadA750GmuDma.inc", "PadA750GmuFirmware.inc",
@@ -722,10 +645,14 @@ if direct_ufs:
 remove = '''    boot_log_defaults = out / 'BootLogDefaults.c'
     boot_log_defaults.write_text(weak_defaults(device_source('BootLog.c')))
 '''
-entry = '''               device_source('SourceRootBinding.cpp'), device_source('BootLog.c'), boot_log_defaults, device_source('BootReset.c'),'''
+entry = '''               device_source('SourceRootBinding.cpp'), device_source('SourceIsolatedRoot.cpp'),
+               device_source('BootLog.c'), boot_log_defaults, device_source('BootReset.c'),'''
 if source.count(remove) != 1 or source.count(entry) != 1:
     raise SystemExit("Review the changed upstream storage composition")
-source = source.replace(remove, "").replace(entry, "               device_source('SourceRootBinding.cpp'),")
+source = source.replace(remove, "").replace(
+    entry,
+    "               device_source('SourceRootBinding.cpp'), device_source('SourceIsolatedRoot.cpp'),\n"
+    "               device_source('BootReset.c'),")
 start = source.index("    if int(os.environ['UNIXNU_IOS_VERSION'].split('.')[0]) >= 27:\n")
 end = source.index("    latency = ", start)
 # These are qvanise's optional log/process/radio/reset composition. Their
@@ -734,50 +661,57 @@ end = source.index("    latency = ", start)
 # retain the upstream recipe and target ABI checks.
 source = source[:start] + source[end:]
 if direct_ufs:
-    protocol = (device / "sources/ShengNovatekTouch/NvtProtocol.c").read_text()
-    # The NT36532 vendor clears one RESET_COMPLETE byte before enabling the
-    # controller CRC. The seven-byte clear belongs to the reference variant.
-    clear = "uint8_t clear[7]={0};int r;"
-    if protocol.count(clear) != 1:
-        raise SystemExit("Review the changed Novatek firmware reset sequence")
-    protocol_view = view / "NvtProtocol.c"
-    protocol_view.write_text(protocol.replace(clear, "uint8_t clear[1]={0};int r;"))
-    touch_sources = [device / "package/PadTouchTransport.cpp", device / "package/PadQupSerialVote.cpp",
-                     geni_spi / "GeniSpi.c", protocol_view]
-    if os.environ.get("UNIXNU_PAD_IRIS33") == "1":
-        sys.path.insert(0, str(device / "scripts"))
-        from stage_pad_iris_firmware import board_header, stage
-        iris_dir = tree / "build/qvanise-iris33"
-        fw = stage(iris_dir, device / "out/power-caihong/oneplus/vpu33_4v.mbn")
-        (iris_dir / "PadIrisInputs.h").write_text(board_header(fw))
-        shared = device / "sources/UniXNU-qvanise/package"
-        iris = shared.parent / "drivers/QcomIris"
-        flags = ["-DXNU_PAD_IRIS33=1", "-I", str(shared), "-I", str(iris_dir),
-                 "-I", str(device / "package/iris33"), "-idirafter", str(iris / "shim"),
-                 "-I", str(smmu_dir)]
-        source = source.replace("    flags = [", "    flags = " + repr(flags) + " + [", 1)
-        source = source.replace("source.name in bsd_sources", "(source.name in bsd_sources or source.name == 'PadIrisFirmware.c')")
-        touch_sources.extend([device / "package/PadIrisFirmware.c",
-                              device / "package/iris33/Sm8550AppsSmmu.c",
-                              device / "package/iris33/PadIrisClock.c",
-                              shared / "QcomMdt.c"])
-        if os.environ.get("UNIXNU_PAD_A750_GMU_DMA") != "1":
-            kit = smmu_dir
-            touch_sources.extend(kit / filename for filename in
-                                 ("ArmSmmu4K.c", "ArmSmmu4KContext.c", "ArmSmmu4KMmio.c", "ArmSmmu4KProgram.c"))
-    if wifi_stack:
-        touch_sources.extend([device / "package/PadWifiRuntime.cpp", wifi_inputs / "WifiFirmware.c",
-                              wifi_inputs / "WifiNet.cpp"])
-        archive = "    archive = out / 'libQvaniseSourceStorage.a'"
-        if source.count(archive) != 1:
-            raise SystemExit("Review the upstream storage archive composition")
-        result = subprocess.check_output([sys.executable, device / "scripts/build_pad_ath12k.py"], text=True)
-        radio_objects = [line.removeprefix("OBJ ") for line in result.splitlines() if line.startswith("OBJ ")]
-        if not radio_objects or not all(Path(obj).is_file() for obj in radio_objects):
-            raise SystemExit("The ath12k build returned an incomplete object list")
-        source = source.replace(archive, "    objects.extend(Path(p) for p in " + repr(radio_objects) + ")\n" + archive)
-    source = source.replace("    latency = ", "    sources.extend(Path(p) for p in " +
-                            repr([str(p) for p in touch_sources]) + ")\n    latency = ", 1)
+    protocol_path = device / "sources/ShengNovatekTouch/NvtProtocol.c"
+    touch_donor_ready = (protocol_path.is_file()
+                         and (device / "package/PadTouchTransport.cpp").is_file())
+    touch_sources = []
+    if not touch_donor_ready:
+        print("Stage-2 touch donor absent; skipping Novatek touch composition")
+    if touch_donor_ready:
+        protocol_path = device / "sources/ShengNovatekTouch/NvtProtocol.c"
+        # The NT36532 vendor clears one RESET_COMPLETE byte before enabling the
+        # controller CRC. The seven-byte clear belongs to the reference variant.
+        clear = "uint8_t clear[7]={0};int r;"
+        if protocol.count(clear) != 1:
+            raise SystemExit("Review the changed Novatek firmware reset sequence")
+        protocol_view = view / "NvtProtocol.c"
+        protocol_view.write_text(protocol.replace(clear, "uint8_t clear[1]={0};int r;"))
+        touch_sources = [device / "package/PadTouchTransport.cpp", device / "package/PadQupSerialVote.cpp",
+                         geni_spi / "GeniSpi.c", protocol_view]
+        if os.environ.get("UNIXNU_PAD_IRIS33") == "1":
+            sys.path.insert(0, str(device / "scripts"))
+            from stage_pad_iris_firmware import board_header, stage
+            iris_dir = tree / "build/qvanise-iris33"
+            fw = stage(iris_dir, device / "out/power-caihong/oneplus/vpu33_4v.mbn")
+            (iris_dir / "PadIrisInputs.h").write_text(board_header(fw))
+            shared = device / "sources/UniXNU-qvanise/package"
+            iris = shared.parent / "drivers/QcomIris"
+            flags = ["-DXNU_PAD_IRIS33=1", "-I", str(shared), "-I", str(iris_dir),
+                     "-I", str(device / "package/iris33"), "-idirafter", str(iris / "shim"),
+                     "-I", str(smmu_dir)]
+            source = source.replace("    flags = [", "    flags = " + repr(flags) + " + [", 1)
+            source = source.replace("source.name in bsd_sources", "(source.name in bsd_sources or source.name == 'PadIrisFirmware.c')")
+            touch_sources.extend([device / "package/PadIrisFirmware.c",
+                                  device / "package/iris33/Sm8550AppsSmmu.c",
+                                  device / "package/iris33/PadIrisClock.c",
+                                  shared / "QcomMdt.c"])
+            if os.environ.get("UNIXNU_PAD_A750_GMU_DMA") != "1":
+                kit = smmu_dir
+                touch_sources.extend(kit / filename for filename in
+                                     ("ArmSmmu4K.c", "ArmSmmu4KContext.c", "ArmSmmu4KMmio.c", "ArmSmmu4KProgram.c"))
+        if wifi_stack:
+            touch_sources.extend([device / "package/PadWifiRuntime.cpp", wifi_inputs / "WifiFirmware.c",
+                                  wifi_inputs / "WifiNet.cpp"])
+            archive = "    archive = out / 'libQvaniseSourceStorage.a'"
+            if source.count(archive) != 1:
+                raise SystemExit("Review the upstream storage archive composition")
+            result = subprocess.check_output([sys.executable, device / "scripts/build_pad_ath12k.py"], text=True)
+            radio_objects = [line.removeprefix("OBJ ") for line in result.splitlines() if line.startswith("OBJ ")]
+            if not radio_objects or not all(Path(obj).is_file() for obj in radio_objects):
+                raise SystemExit("The ath12k build returned an incomplete object list")
+            source = source.replace(archive, "    objects.extend(Path(p) for p in " + repr(radio_objects) + ")\n" + archive)
+        source = source.replace("    latency = ", "    sources.extend(Path(p) for p in " +
+                                repr([str(p) for p in touch_sources]) + ")\n    latency = ", 1)
 module = types.ModuleType("pad_source_storage_builder")
 module.__file__ = str(path)
 exec(compile(source, str(path), "exec"), module.__dict__)
