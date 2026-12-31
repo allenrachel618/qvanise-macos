@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define NT01_ADSP_MAX_MESSAGE 480u
+#define NT01_ADSP_MAX_MESSAGE 600u
 
 typedef struct Nt01AdspChannel Nt01AdspChannel;
 

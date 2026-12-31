@@ -22,6 +22,11 @@
 #include <string.h>
 #include "Nt01Adsp.h"
 #include "Nt01Battmgr.h"
+extern "C" {
+void nt01_dock_attach_channel(Nt01AdspChannel *ch);
+void nt01_dock_on_link_state(int up);
+void nt01_dock_on_pmic_msg(const uint8_t *data, uint32_t length);
+}
 #include "Nt01Hardware.h"
 
 extern kmod_info_t g_kernel_kmod_info;
@@ -188,6 +193,7 @@ void registerBattDiagSysctl() {
 void onGlinkState(void *, int up) {
     IOLockLock(gBattLock);
     __atomic_store_n(&gLinkUp, up ? 1u : 0u, __ATOMIC_RELEASE);
+    nt01_dock_on_link_state(up);
     __atomic_store_n(&nt01_battery_stats[15], up ? 1 : 0, __ATOMIC_RELEASE);
     if (up) {
         nt01_battmgr_init(&gBm);
@@ -201,6 +207,7 @@ void onGlinkState(void *, int up) {
 void onGlinkReceive(void *, const uint8_t *data, uint32_t length) {
     IOLockLock(gBattLock);
     const int rc = nt01_battmgr_receive(&gBm, data, length);
+    if (rc == NbUcsi || rc == NbAltmode) nt01_dock_on_pmic_msg(data, length);
     if (rc == NbCycleDone) __atomic_store_n(&gNeedPublish, 1u, __ATOMIC_RELEASE);
     __atomic_store_n(&nt01_battery_stats[13], static_cast<int32_t>(gBm.ucsi_rx), __ATOMIC_RELAXED);
     __atomic_store_n(&nt01_battery_stats[14], static_cast<int32_t>(gBm.altmode_rx), __ATOMIC_RELAXED);
@@ -317,7 +324,8 @@ extern "C" void nt01_battery_probe(void) {
         nt01_battmgr_init(&gBm);
         if (gBattLock) {
             const Nt01AdspClient client = {onGlinkState, onGlinkReceive};
-            gChan = nt01_adsp_channel("PMIC_RTR_ADSP_APPS", 512u, 8u, 1, &client, nullptr);
+            gChan = nt01_adsp_channel("PMIC_RTR_ADSP_APPS", 1024u, 8u, 1, &client, nullptr);
+            if (gChan) nt01_dock_attach_channel(gChan);
             if (gChan) {
                 nt01_battery_stage = 2;
                 thread_t th = THREAD_NULL;

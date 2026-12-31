@@ -189,6 +189,8 @@ timeout = 3
 # Test 23 switches usb=3 (AppleUSBXDCI Device mode; usb=2 remains available for Host mode).
 # Test 24 restores usb=2 Host mode (macOS 27.3 has no lockdownd), boots ADSP from modem_a
 # for PMIC GLINK real battery/charging (adsp=2), and trains WCN7850 PCIe0 link (wifi=2).
+# Test 25 enables the Ath12k mission path after the link probe: Apps-SMMU pass-through,
+# contiguous DMA, PCI MSI programming, Apple80211/en0 forwarding and wpa_supplicant.
 kernel_args = [
   "serial=3",
   "debug=0x14e",
@@ -237,7 +239,7 @@ kernel_args = [
   "buttons=1",
   "usb=2",
   "adsp=2",
-  "wifi=2",  # PCIe0/MHI link probe up to state 13; wifi=3 runs nt01_wifi_runtime_start() (unverified on HW)
+  "wifi=3",
   "battery=1",
   "cpufreq=4",
   "thermal=1",
@@ -245,7 +247,7 @@ kernel_args = [
   "native-ufs-root=1",
   "root-partition=unixnu-root",
   "data-partition=unixnu-data",
-  "data-persist=2",
+  "data-persist=1",
 ]
 # Verified 26C5035r signed-text fixups applied after code-signing validation:
 # 1. QuartzCore IOMFBDisplay::framebuffer_pixel_format (BGRA instead of RGhA under vmm-present)
@@ -269,6 +271,10 @@ confirm_args = ["data-reset=1 aks-data-identity=2"]
 tool = "device:scripts/build-nt01-boot-runtime.py"
 target = "macos27"
 build = "26C5035r"
+# Stage the pinned WCN7850 firmware and signed native supplicant into the Data addon.
+wifi_tool = "scripts/build-nt01-wifi-userspace.py"
+wifi_target = "macos27"
+wifi_bin_prefix = "bin"
 # Adreno 750v2 NativeMetal 3 plugin staged to /Library/GPUBundles via gpu-addon=1.
 gpu_addon = true
 data_seed_tool = "scripts/make-macos-data-seed.py"
@@ -281,11 +287,6 @@ trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,A
 [payload.adt]
 # Mac17,11 chip ID required by macos-27.3-26C5035r profile.
 chip_id = "6050"
-# Verified 2026-12-31: default kernel_args do not set window-auto=0, so DarwinBoot (gitlink 28bf7ae,
-# BLOCK_SIZE=SIZE_32MB required for 16K pages) widens to the 14 GiB high span above. Adding
-# window-auto=0 falls back to the conservative ~6.35 GiB span with this 6 GiB window (that exact
-# conservative combination already booted our 16 GiB unit to the Chinese macOS 26C5035r desktop
-# with touch working via aks-screen-lock=0 and data-persist=2 on data-partition=unixnu-data).
 # Fallback 6 GiB high DRAM window for the 16 GiB SKU. With window-auto enabled,
 # DarwinBoot widens this to the 14 GiB high span (0x880000000..0xBFFFFFFFF);
 # Bank-0 DXE Heap is still adopted below the window.

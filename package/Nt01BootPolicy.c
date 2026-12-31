@@ -12,7 +12,7 @@ char PE_builtin_boot_args[] =
     "exec-env=iconservicesagent:CI_ENABLE_MPS=0 disable-jobs=com.apple.ReportMemoryException "
     "vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd,corebrightnessd,apsd,"
     "identityservicesd,imagent,AirPlayXPCHelper,AirPlayUIAgent,sharingd,rapportd,"
-    "ControlCenter,wifip2pd,Weather,WeatherWidget";
+    "ControlCenter,wifip2pd,Weather,WeatherWidget,bluetoothd,BlueTool,bluetoothuserd";
 
 // Referenced from Nt01DisplayProbe.cpp so the archive linker always pulls in Nt01BootPolicy.o.
 const char *nt01_builtin_boot_args_anchor(void) {

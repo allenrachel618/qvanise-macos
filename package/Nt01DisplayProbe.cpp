@@ -46,7 +46,6 @@ extern "C" void nt01_cpufreq_probe(void);
 extern "C" void nt01_gpu_power_probe(void);
 extern "C" void nt01_touch_probe(void);
 extern "C" void nt01_wifi_probe(void);
-extern "C" void nt01_bluetooth_probe(void);
 extern "C" void nt01_usb_probe(void);
 extern "C" void nt01_adsp_prepare(void);
 extern "C" void nt01_adsp_probe(void);
@@ -586,7 +585,7 @@ void native_legacy_display_late_probe(void) {
     nt01_gpu_power_probe();
     nt01_touch_probe();
     nt01_wifi_probe();
-    nt01_bluetooth_probe();
+    // nt01_bluetooth_probe() now runs in wifiWorker once the WCN RPMh rails are voted (Nt01WifiProbe.cpp).
     nt01_usb_probe();
     nt01_adsp_prepare();
     nt01_battery_probe();

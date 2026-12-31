@@ -204,6 +204,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     obj_dir = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
     cpp_rec = json.loads((obj_dir / 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
     c_rec = json.loads((obj_dir / 'osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
+    bsd_rec = json.loads((obj_dir / 'bsd/DEVELOPMENT/kern_exec.o.json').read_text().strip().rstrip(','))
 
     includes = [
         '-I', str(out / 'headers/include'),
@@ -246,10 +247,13 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             PACKAGE / 'SourceRootBinding.cpp',
             verified_root_dir / 'src/verified_root.c',
             verified_root_dir / 'adapters/xnu_crypto.c',
+            # VFS firmware reads use the BSD/kern_exec compile record, not the
+            # generic startup.o record (the latter collides with OSFmk types).
+            PACKAGE / 'WifiFirmware.c',
             anchor,
         ]
         for source in sources:
-            record = c_rec if source.suffix == '.c' else cpp_rec
+            record = bsd_rec if source.name == 'WifiFirmware.c' else (c_rec if source.suffix == '.c' else cpp_rec)
             output = out / (source.stem + '.o')
             command = build_mod.compile_command(record, source, output, includes, flags)
             if source == base:

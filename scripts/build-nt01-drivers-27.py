@@ -48,6 +48,7 @@ NT01_C_SOURCES = [
     'QcomQmp.c',
     'QcomGlink.c',
     'Nt01Battmgr.c',
+    'GeniI2c.c',
 ]
 
 NT01_CPP_SOURCES = [
@@ -63,8 +64,14 @@ NT01_CPP_SOURCES = [
     'Nt01AdspFirmware.cpp',
     'Nt01AdspProbe.cpp',
     'Nt01WifiProbe.cpp',
+    'Nt01WifiRuntime.cpp',
+    'WifiNet.cpp',
+    'Nt01WifiPowerPolicy.cpp',
     'Nt01BluetoothProbe.cpp',
     'Nt01GpuProbe.cpp',
+    'PadDp.cpp',
+    'Nt01DockCore.cpp',
+    'Nt01DockDpStubs.cpp',
 ]
 
 NT01_LATE_CPP_SOURCES = [
@@ -263,9 +270,9 @@ static inline bool nt01HudRect(uint32_t logW, uint32_t logH,
     if (!__atomic_load_n(&nt01_diag_overlay_enabled, __ATOMIC_ACQUIRE) || logW <= 64u || logH <= 80u) return false;
     uint32_t bw = 1400u;
     if (bw > logW - 64u) bw = logW - 64u;
-    uint32_t bh = 88u;
+    uint32_t bh = 110u;
     if (bh > logH - 80u) bh = logH - 80u;
-    if (bw < 24u || bh < 72u) return false;
+    if (bw < 24u || bh < 96u) return false;
     *hx0 = 48u;
     *hy0 = 64u;
     *hx1 = 48u + bw;
@@ -1286,7 +1293,8 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
     compile_unit(cpp_rec, PACKAGE / 'Nt01Ethernet.cpp', eth_dir / 'Nt01Ethernet.o',
                  cpp_extra + ('-I', str(eth_dir / 'include'),
                               '-idirafter', f'{macsdk}/System/Library/Frameworks/Kernel.framework/Headers',
-                              f'-DNT01_ETHERNET_CONTROLLER_SIZE={eth_abi["instance_size"]}'))
+                              f'-DNT01_ETHERNET_CONTROLLER_SIZE={eth_abi["instance_size"]}',
+                              f'-DNT01_ETHERNET_INTERFACE_SIZE={eth_abi["interface_instance_size"]}'))
     eth_raw = (eth_dir / 'Nt01Ethernet.o').read_bytes()
     eth_found = object_symbols(eth_raw)
     eth_pure = int(eth_abi['pure_target'], 16)
@@ -1350,13 +1358,33 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
                     aes_late, aes_dir / 'aes-bindings.o', aes_dir / 'aes-addresses.o',
                     eth_late, eth_dir / 'eth-bindings.o', eth_dir / 'eth-addresses.o']
 
+    # Ath12kWifi is a pinned submodule.  Its build script fetches and prepares
+    # the pinned Linux ath12k/mac80211/cfg80211 sources, prefixes private
+    # globals, and returns freestanding arm64 kernel objects for this archive.
+    ath_dir = OUT / 'ath12k'
+    ath_dir.mkdir(exist_ok=True)
+    # ROOT is the pinned UniXNU core checkout during CI; the Ath12k submodule
+    # and this device builder live under DEVICE (the checked-out NT01 tree).
+    ath_result = run(['python3', DEVICE / 'scripts/build-nt01-ath12k-wifi.py',
+                      DEVICE / 'drivers/Ath12kWifi', ath_dir], text=True)
+    ath_objects = []
+    for line in ath_result.splitlines():
+        if line.startswith('OBJ '):
+            obj_path = Path(line[4:].strip())
+            require(obj_path.is_file(), f'Ath12k object missing: {obj_path}')
+            ath_objects.append(obj_path)
+    require(ath_objects, 'Ath12kWifi build emitted no objects')
+    archive_objs.extend(ath_objects)
+    print(f'NT01 Ath12kWifi: {len(ath_objects)} kernel objects')
+
     display_probe = PACKAGE / 'Nt01DisplayProbe.cpp'
     compile_unit(cpp_rec, display_probe, board_dir / 'Nt01DisplayProbe.o', cpp_extra)
     archive_objs.append(board_dir / 'Nt01DisplayProbe.o')
 
     for name in NT01_C_SOURCES:
         dst = board_dir / (Path(name).stem + '.o')
-        compile_unit(c_rec, PACKAGE / name, dst, ('-mgeneral-regs-only',))
+        extra_c = ('-mgeneral-regs-only', '-Wno-error') if name == 'GeniI2c.c' else ('-mgeneral-regs-only',)
+        compile_unit(c_rec, PACKAGE / name, dst, extra_c)
         archive_objs.append(dst)
 
     # Optional embedded Novatek NT36532 host-download firmware (never committed to Git).
@@ -1391,6 +1419,8 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
     for name in NT01_CPP_SOURCES:
         dst = board_dir / (Path(name).stem + '.o')
         extra = cpp_extra
+        if name in ('Nt01WifiRuntime.cpp', 'WifiNet.cpp'):
+            extra = cpp_extra + ('-I', str(DEVICE / 'drivers/Ath12kWifi/include'))
         if name == 'Nt01GpuProbe.cpp':
             extra = cpp_extra + (
                 '-I', str(ROOT / 'build/nt01-adreno750-inc'),
@@ -1402,6 +1432,8 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
                 '-I', str(ROOT / 'drivers/Adreno740'),
                 '-I', str(ROOT / 'build/adreno740/include'),
             )
+        if name in ('PadDp.cpp', 'Nt01DockCore.cpp', 'Nt01DockDpStubs.cpp'):
+            extra = extra + ('-Wno-error', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-c99-designator')
         compile_unit(cpp_rec, PACKAGE / name, dst, extra)
         archive_objs.append(dst)
 
@@ -1469,6 +1501,14 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
         PACKAGE / 'Nt01Adsp.h',
         PACKAGE / 'Nt01Battmgr.h',
         PACKAGE / 'Nt01WifiPcieProfile.h',
+        PACKAGE / 'WifiFirmware.h',
+        PACKAGE / 'WifiLink.h',
+        PACKAGE / 'WifiScan.h',
+        PACKAGE / 'WifiScanPolicy.h',
+        PACKAGE / 'WifiScanResult.h',
+        PACKAGE / 'WifiLogExport.h',
+        PACKAGE / 'WifiAwdlIoucRing.h',
+        PACKAGE / 'Nt01WifiPowerPolicy.h',
         hid_abi_path,
         xhci_abi_path,
         *[PACKAGE / n for n in (NT01_C_SOURCES + NT01_CPP_SOURCES + NT01_LATE_CPP_SOURCES)],

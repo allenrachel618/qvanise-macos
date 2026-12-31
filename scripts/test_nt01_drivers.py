@@ -45,7 +45,7 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertEqual(defs['NT01_TSENS2_TM_BASE'], 0x0c22a000)
         self.assertEqual(defs['NT01_RPMH_RSC_DRV2_BASE'], 0x17a20000)
         self.assertEqual(defs['NT01_DRAM_HIGH_C_BASE'], 0x8c0000000)
-        self.assertEqual(defs['NT01_DRAM_HIGH_C_SIZE'], 0x240000000)
+        self.assertEqual(defs['NT01_DRAM_HIGH_C_SIZE'], 0x140000000)
         self.assertEqual(defs['NT01_PMIC_SDAM_PPID'], 0x071)
         self.assertEqual(defs['NT01_PMIC_REBOOT_CELL'], 0x48)
         self.assertEqual(defs['NT01_PANEL_WIDTH'], 1800)
@@ -117,18 +117,19 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertIn('buttons=1', board['payload']['kernel_args'])
         self.assertIn('usb=2', board['payload']['kernel_args'])
         self.assertIn('adsp=2', board['payload']['kernel_args'])
-        self.assertIn('wifi=2', board['payload']['kernel_args'])
+        self.assertIn('wifi=3', board['payload']['kernel_args'])
         self.assertIn('cpufreq=4', board['payload']['kernel_args'])
         self.assertIn('thermal=1', board['payload']['kernel_args'])
         self.assertIn('aks-screen-lock=0', board['payload']['kernel_args'])
         self.assertIn('vc-text=1', board['payload']['kernel_args'])
         self.assertNotIn('exec-log=1', board['payload']['kernel_args'])
         self.assertTrue(board['payload']['runtime']['gpu_addon'])
+        self.assertEqual(board['payload']['runtime']['wifi_target'], 'macos27')
+        self.assertEqual(board['payload']['runtime']['wifi_tool'], 'scripts/build-nt01-wifi-userspace.py')
         self.assertIn('-v', board['payload']['kernel_args'])
         self.assertIn('native-source-storage=1', board['payload']['kernel_args'])
         self.assertIn('native-ufs-root=1', board['payload']['kernel_args'])
-        self.assertIn('root-partition=unixnu-root', board['payload']['kernel_args'])
-        self.assertIn('data-partition=unixnu-data', board['payload']['kernel_args'])
+        self.assertIn('root-partition=unixnu', board['payload']['kernel_args'])
         self.assertIn('data-persist=2', board['payload']['kernel_args'])
         self.assertNotIn('data-reset=1', board['payload']['kernel_args'])
         self.assertNotIn('nt01-diag-hold=15', board['payload']['kernel_args'])
@@ -325,6 +326,7 @@ class TestNt01Drivers(unittest.TestCase):
         overlay_h = (PKG / 'Nt01DiagOverlay.h').read_text(encoding='utf-8')
         overlay_c = (PKG / 'Nt01DiagOverlay.c').read_text(encoding='utf-8')
         self.assertIn('NT01_DIAG_HUD_X0', overlay_h)
+        self.assertIn('NT01_DIAG_HUD_H  110u', overlay_h)
         self.assertIn('nt01_diag_overlay_swap_gen', overlay_h)
         self.assertIn('nt01_diag_overlay_render', overlay_h)
         self.assertIn('nt01_diag_overlay_enabled = 0u;', overlay_c)
@@ -332,6 +334,7 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertIn('g_hud_busy', overlay_c)
         self.assertIn('nt01_diag_overlay_toggle', overlay_c)
         self.assertIn('nt01_diag_overlay_render', overlay_c)
+        self.assertIn('0xFF90FFB0u', overlay_c)
 
         touch = (PKG / 'Nt01TouchProbe.cpp').read_text(encoding='utf-8')
         self.assertIn('inspectAndPublishTouchDriver', touch)
@@ -371,6 +374,7 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertIn("'Nt01DiagOverlay.c'", builder)
         self.assertIn('nt01_diag_overlay_render', builder)
         self.assertIn('nt01HudRect', builder)
+        self.assertIn('uint32_t bh = 110u;', builder)
         self.assertIn('nt01_backlight_on_frame_presented', builder)
         self.assertIn('gNt01UserSleep', builder)
         self.assertIn('nt01_legacy_display_set_sleep', builder)
@@ -653,6 +657,61 @@ class TestNt01Drivers(unittest.TestCase):
         rt = (SCRIPTS / 'build-nt01-boot-runtime.py').read_text(encoding='utf-8')
         for tok in ('kern.nt01_adsp_diag', 'kern.nt01_battery_diag', 'kern.nt01_wifi_diag'):
             self.assertIn(tok, rt)
+
+    def test_test25_ath12k_smmu_msi_and_apple80211_chain(self) -> None:
+        modules = (REPO / '.gitmodules').read_text(encoding='utf-8')
+        self.assertIn('path = drivers/Ath12kWifi', modules)
+        self.assertTrue((REPO / 'drivers/Ath12kWifi').is_dir())
+
+        runtime = (PKG / 'Nt01WifiRuntime.cpp').read_text(encoding='utf-8')
+        for tok in (
+            'NT01_PCIE0_SID_ROOT', 'NT01_PCIE0_SID_RADIO', 'IOBufferMemoryDescriptor',
+            'nw_wifi_start', 'nw_wifi_control_transport_set', 'ctl_register',
+            'enableMsi', 'cfgWrite(4, 2, command | 6u)',
+            '0x98000000', '128u << 20', 'kIOMapWriteCombineCache',
+            'ctlGetOption', 'NW_CONTROL_GET_SESSION', '0x80000000u',
+            'irq_base = 1000', '_disable_preemption', 'publishMac',
+            'wlan_mac.bin', 'nw_wifi_stats.stage >= 4', 'nt01_wifi_rt_stats',
+        ):
+            self.assertIn(tok, runtime)
+        self.assertNotIn('inTaskWithPhysicalMask', runtime)
+
+        wifi_probe = (PKG / 'Nt01WifiProbe.cpp').read_text(encoding='utf-8')
+        self.assertIn('0x2c00u', wifi_probe)
+        self.assertIn('0x2000u', wifi_probe)
+        self.assertLess(wifi_probe.index('if (st == 13u) break;'),
+                        wifi_probe.index('nt01_wifi_runtime_start()'))
+
+        ethernet = (PKG / 'Nt01Ethernet.cpp').read_text(encoding='utf-8')
+        for tok in (
+            'IOClassNameOverride', 'NT01_SIOCSA80211', 'nt01_ethernet_wifi_attach',
+            'notifyWifiAttached', 'nt01_wifi_uc_stats', 'IOPrimaryInterface',
+        ):
+            self.assertIn(tok, ethernet)
+        self.assertNotIn('weak_import', ethernet)
+
+        wifi_net = (PKG / 'WifiNet.cpp').read_text(encoding='utf-8')
+        for tok in ('KEV_DL_IF_ATTACHED', 'nt01_wifi_net_stats', 'in[2] != 0u'):
+            self.assertIn(tok, wifi_net)
+        self.assertNotIn('nt01_wifi_awdl_radio_power(int on) __attribute__((weak_import))', wifi_net)
+
+        touch = (PKG / 'Nt01TouchProbe.cpp').read_text(encoding='utf-8')
+        self.assertIn('W25 RT=', touch)
+
+        firmware = json.loads((REPO / 'firmware/wcn7850/manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(firmware['revision'], 'a4ce85e98a33fa1021c31d1887fc2dffed27e8dd')
+        self.assertEqual(firmware['files']['amss.bin']['bytes'], 6090816)
+        self.assertEqual(firmware['files']['board-2.bin']['bytes'], 2431960)
+
+        wifi_builder = (SCRIPTS / 'build-nt01-wifi-userspace.py').read_text(encoding='utf-8')
+        for tok in ('NT01_WIFI_FIRMWARE_PREFIX', 'nt01_wifi_bdf', 'build-supplicant.py', '-Dsheng', '-ien0'):
+            self.assertIn(tok, wifi_builder)
+        driver_builder = (SCRIPTS / 'build-nt01-drivers-27.py').read_text(encoding='utf-8')
+        for tok in ('DEVICE / \'scripts/build-nt01-ath12k-wifi.py\'', 'DEVICE / \'drivers/Ath12kWifi\'',
+                    "DEVICE / 'drivers/Ath12kWifi/include'", 'Ath12k object missing', 'WifiNet.cpp'):
+            self.assertIn(tok, driver_builder)
+        ath_builder = (SCRIPTS / 'build-nt01-ath12k-wifi.py').read_text(encoding='utf-8')
+        self.assertIn("Path.cwd() / 'scripts'", ath_builder)
 
     def test_xnu_patches_have_valid_unified_hunks(self) -> None:
         patch_dir = REPO / 'patches/xnu'

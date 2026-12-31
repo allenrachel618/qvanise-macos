@@ -4,13 +4,13 @@
 
 **联系方式：1017014456@qq.com**（问题、数据补充、实机测试结果欢迎邮件联系；也可以在 Issues 留言）
 
-> 最后更新：2026-12-31（真机逐日调试记录见本目录 `STATUS.md` 与 `CONTINUITY.md`）
+> 最后更新：2026-12-31 深夜（真机逐日调试记录见本地工作区 `STATUS.md` 与 `CONTINUITY.md`）
 
 ---
 
 ## 一句话进度
 
-截至 2026-12-31：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。当前集中攻 **蓝牙（WCN7850）** 与 **扬声器（4×AW88261）**；拓展坞 DP 外接显示与 iCloud 登录已定位根因、待修复。
+截至 2026-12-31：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。**蓝牙（WCN7850）内核侧全链路已跑通**：固件下载、`/dev/cu.BLTH`、HCI shim 均已编入内核并真机确认；已定位 macOS 原生 `bluetoothd` 因 `kern.hv_vmm_present=1` 跳过芯片初始化的根因并用 `vmm-hide` 修复（待真机复验上电）。当前集中攻 **蓝牙上电收尾** 与 **扬声器（4×AW88261）**；拓展坞 DP 外接显示与 iCloud 登录已定位根因、修复在途。
 
 ---
 
@@ -23,13 +23,13 @@
 | 触控 | ✅ 可用 | `Nt01TouchProbe` + 内嵌 `novatek_ts_fw.bin`；`kern.nt01_touch_diag` 显示 `frames/contacts/hid` 正常增长；曾有偶发“完全点不动”，该次启动后无法复现，保留基线继续观察 |
 | GPU | ✅ 工作 | `NativeAdrenoMetal`（Adreno 750）已加载，HFI DCVS 231–720 MHz；当前卡顿主因是内屏仍走 CPU 拷贝路径 |
 | Wi-Fi | ✅ 真机确认可用 | 上游 `4a80fa9` 修复 + `wifi=3` + 4 个 ath12k 固件；含 SMMU/DMA 映射、`weak_import` 固件读取、WLAN MAC 合成、HUD 支持（2026-12-31 18:34 用户确认可用） |
-| 蓝牙（WCN7850） | 🚧 调试中 | 完整驱动已移植并链入内核（QcaBluetooth + btqca + qbt_tty + 固件 blob），真机 `bluetooth=1` 会挂死；已修两处内核线程 `thread_terminate` 自终止 panic，正用 `btstage=1..8` 分段定位，并对齐一加平板 Pro 的启动顺序 |
+| 蓝牙（WCN7850） | 🚧 收尾中 | 内核侧全链路已真机跑通：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。已集成内核态 H4 Broadcom/Apple **VSC 兼容 shim**（拦截 OGF 0x3f、伪造 `0x1002` 位图、sanitize LE 扫描参数），供 macOS 原生未修改 `bluetoothd` 使用。已定位 `bluetoothd` 拿到 `kern.hv_vmm_present=1`（ADT `/defaults/vmm-present=1`）后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 直接跳过芯片初始化的根因；用 XNU `hvg_sysctl.c` 的 `vmm-hide=` boot-arg 把 `bluetoothd,BlueTool,bluetoothuserd` 加入隐藏列表（新内核已编译，**待真机复验上电**） |
 | 扬声器 | 🚧 未移植 | 已确认 4 颗 **AW88261**、提取原厂 `aw882xx_acf.bin`、核对 I2C0（`0x0098c000`，地址 `0x34..0x37`）与 AudioReach 端口（RX `0x1006` / TX `0x1007`）；待移植 AW882xx + AudioReach + CoreAudio HAL |
 | CPU 调频 / 温控 | ✅ 工作 | `cpufreq=4`、`thermal=1`；实测 2265/2956/3302/3148 MHz，高负载温度约 86°C |
 | ADSP / 电池 | ✅ 工作 | `adsp=2`，与 ADSP 的 GLINK 通道已打通；电量 100%、充电电流 1496 mA 读数正常 |
 | USB Host | ✅ 控制器已起 | `usb=2`（AppleUSBXHCI Host）已起来，内核含 HID/存储类驱动；暂未枚举到外设 |
 | 拓展坞 / DP AltMode | 🚧 部分 | UCSI `stat=0x202b0000 conn=1 usb=1` 可读到插拔；AltMode `PAN_EN/ACK` 有收发，但 `svid=0`（未协商出 `0xff01` DP）、DP 未训练、`hpd=0`；OTG 5V VBUS 升压未打开；`PadDp` TPG 测试画面路径已编入 |
-| iCloud / Apple 账户 | ❌ 未验证 | 已定位缺失项：802.11 介质下未调用 `ifnet_set_link_quality` → configd 的 LinkQuality 为 off → apsd 不连，登录走不完（参考一加平板 2 Pro v0.9.1 #190）；待移植 |
+| iCloud / Apple 账户 | 🚧 修复在途 | 根因已定位并修复：`IOEthernetInterface` + 802.11 介质下缺 `ifnet_set_link_quality()` → configd 的 LinkQuality 恒为 off → apsd 不连，登录走不完（参考一加平板 2 Pro v0.9.1 #190）。分档上报补丁（RSSI ≥ -75 → 100 / ≥ -82 → 50 / 否则 20）已编入内核 `WifiNet.cpp::nt01_wifi_sync_lqm()`（桌面 Wi-Fi rails 正常），**待桌面登录端到端验证**；`vmm-hide` 列表已含 `akd/apsd/identityservicesd/imagent/fairplayd` 等 iCloud 相关进程 |
 | 屏幕软键盘 | ❌ 不可用 | Accessibility Keyboard 弹不出，需虚拟 HID 键盘或外接键盘/拓展坞 |
 | Stage 0 双系统菜单 | ⏳ 离线产物已有 | `stage0.bin`、`nt01-stage0-test.img` 等已生成，尚未上机；注意测试镜像为旧内核且缺 ath12k 固件 |
 
@@ -44,8 +44,9 @@
 - **12-30**：进入 8 核 XNU 用户态，launchd boot tasks 全过（mount / enable-swap / MobileAsset / fips 等）；定位 AMFI/launchConstraints 需跳过 `AppleMobileFileIntegrity` policy（C39 路线）；确认 16 GiB 高内存窗口与 `data-persist=2` 持久化。
 - **12-31 上午**：**首次进入中文 macOS 桌面**，触摸正常。关键不是触摸驱动，而是没有外接键盘触发了 **AKS 软锁屏**；加 `aks-screen-lock=0` 后直接进桌面。同期打通 WSL 本地 8–20 秒增量重封 AVB 镜像。
 - **12-31 下午**：合入上游 Wi-Fi 修复 `4a80fa9`（配合 `wifi=3`），**Wi-Fi 真机确认可用**；接入 USB Host、UCSI/AltMode 遥测、PadDp 外接 TPG、DPU 直出诊断；对照一加平板 Pro（同为 SM8650）确认 NT01 音频为 4×AW88261 + I2C0 拓扑，提取 ACF。
-- **12-31 晚（进行中）**：蓝牙完整驱动编入内核，真机开启即挂死。已定位并修复两处**内核线程自终止**（`thread_terminate(current_thread())` 在 `kernel_task` 线程上必 panic：`cutHere()` 停驻、`qbt_tty` 建节点线程与 driver 错误分支）；用 `btstage=1..8` 分段继续定位挂点。对照一加平板 Pro 发现 **启动顺序相反**（caihong 先给 WCN 7 路 RPMh rail 投票、等 rails 就绪后才起蓝牙；NT01 目前在 display late probe 里与 WiFi 并行起蓝牙）——待验证。
-- **iCloud 调研**：参考一加平板 2 Pro 修复记录，定位 NT01 同样缺 Wi-Fi LinkQuality 上报。
+- **12-31 晚**：蓝牙逐段二分完成：修两处**内核线程自终止**（`thread_terminate(current_thread())` 在 `kernel_task` 线程上必 panic：`cutHere()` 停驻、`qbt_tty` 建节点线程与 driver 错误分支）；对齐一加平板 Pro 的 **WCN 7 路 RPMh rail 投票 + rails 就绪后再起蓝牙** 顺序；修 MAC 地址读取的 `fromPath("/chosen")` 挂点（改 `btmac=` 参数 / FNV 派生）；修固件路径 `qca/` 前缀（`getFirmware()` 剥前缀后下载成功）。真机确认固件下载全段成功、`/dev/cu.BLTH` 建好。
+- **12-31 深夜**：下载平板原装 `bluetoothd`（37.7 MB fat，arm64e 切片）做全量反汇编，定位 `bluetoothd` 在 `StackManager` 初始化时经 `sysctlbyname("kern.hv_vmm_present")` 读到 1（ADT `/defaults/vmm-present=1`）后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 并跳过芯片初始化 → 栈永久 Unsupported/PoweredOff → 上电报 `BT_ERROR_NOT_IMPLEMENTED 'Power on failed'`。对照 caihong 的两种解法（二进制 patch `bluetoothd` 的 VM 判断；XNU `hvg_sysctl.c` 的 `vmm-hide=<procs>` 按进程名对 `kern.hv_vmm_present` 返回 0），采用后者：`vmm-hide` 列表追加 `bluetoothd,BlueTool,bluetoothuserd`，重编内核。同批确认内核态 H4 VSC shim（`PadBluetoothHciShim.inc`）已接入 TX/RX 主路径。新内核 `46c6039f…` 已编译，真机复验待设备回线。
+- **iCloud 调研**：参考一加平板 2 Pro 修复记录，定位 NT01 同样缺 Wi-Fi LinkQuality 上报；分档上报补丁已编入内核，待桌面登录端到端验证。
 
 ---
 
@@ -56,7 +57,9 @@
 3. **Wi-Fi 不可用**：旧内核缺 `4a80fa9` 的 SMMU/DMA 映射与固件读取修复；合并并加 `wifi=3` 后真机可用。
 4. **蓝牙挂死（一）**：分段停驻函数误用 `thread_terminate(current_thread())`，XNU 对 `kernel_task` 线程自终止直接 `panic("thread_terminate")`（`thread_act.c:355`），配合 `-no_panic_reset` 表现为整机卡死。
 5. **蓝牙挂死（二）**：`qbt_tty` 负责建 `/dev/cu.BLTH` 的重试线程在 devfs 就绪建完节点后自终止；driver 错误分支同理——均改为永久停驻，不再自终止。
-6. **iCloud 登录走不完**：`IOEthernetInterface` + 802.11 介质（NT01 的 `en0` 正是 `kIOMediumIEEE80211Auto`）缺少 `ifnet_set_link_quality()` 调用，configd LinkQuality 恒为 off，apsd 不连；移植分档上报（未授权 -2；RSSI ≥ -75 → 100；≥ -82 → 50；否则 20）即可。
+6. **iCloud 登录走不完**：`IOEthernetInterface` + 802.11 介质（NT01 的 `en0` 正是 `kIOMediumIEEE80211Auto`）缺少 `ifnet_set_link_quality()` 调用，configd LinkQuality 恒为 off，apsd 不连；分档上报补丁（未授权 -2；RSSI ≥ -75 → 100；≥ -82 → 50；否则 20）已编入内核 `WifiNet.cpp::nt01_wifi_sync_lqm()`，待桌面登录验证。
+7. **bluetoothd 跳过芯片初始化（本轮根因）**：macOS 原生 `bluetoothd` 在 `StackManager` 初始化时调 `sysctlbyname("kern.hv_vmm_present")`；NT01 的 ADT 带 `/defaults/vmm-present=1`，返回 1 后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 并直接跳到 Unsupported 栈，导致 `SetPowerState: PoweredOn` 失败（`BT_ERROR_NOT_IMPLEMENTED 'Power on failed'`）。修复：XNU `hvg_sysctl.c` 已有 `vmm-hide=<进程列表>` boot-arg（按 `proc_best_name` 匹配后对该进程返回 0），把 `bluetoothd,BlueTool,bluetoothuserd` 加入 `package/Nt01BootPolicy.c` 的内置 boot-args 即可，无需修改 `bluetoothd` 二进制。
+8. **bluetoothd 的 Broadcom/Apple 厂商命令假设**：原生 `bluetoothd` 初始化会发 OGF 0x3f VSC（0x0c5a/0x0c5b 等）并依赖 `Read_Local_Supported_Commands (0x1002)` 位图中相应比特；WCN7850 不支持这些 Broadcom 私有命令。内核态 shim（`drivers/QcaBluetooth/inc/PadBluetoothHciShim.inc`）在 H4 收发路径上拦截 VSC 并本地合成 Command Complete、patch 0x1002 位图、sanitize LE 扫描参数（0x200b/0x200c/0x2006/0x200d/0x2041/0x2043 的 Own_Address_Type），使未修改的原生 `bluetoothd` 可直接驱动 WCN7850。
 
 ---
 
@@ -75,16 +78,18 @@
   - `nt01-16g-verified-desktop.patch` —— 相对上游 `b9b5773` 的完整补丁
   - `PROMPT-NT01-STAGE0-DUALBOOT.md` —— Stage 0 双系统说明
   - 说明：以上镜像为 **Wi-Fi 修复（`4a80fa9`）与蓝牙/拓展坞模块合入之前** 的版本；Wi-Fi 可用需使用 `4a80fa9` 内核镜像（后续更新）。
+- 蓝牙收尾版本（`vmm-hide` 修复 + VSC shim 内核，本地已编译打包）**待真机验证通过后随下一次 Release 发布**；验证前的内核/镜像二进制不入库。
 
 ## 仓库结构
 
 | 路径 | 说明 |
 | --- | --- |
 | `board.toml` / `configs/` | NT01 的 UniXNU Format 2 板级配置与 defconfig |
-| `package/` | 设备适配 C/C++ 源码（触摸、Wi-Fi、电池/UCSI、显示、诊断探针等） |
-| `patches/` | XNU 与设备补丁序列 |
+| `package/` | 设备适配 C/C++ 源码（触摸、Wi-Fi、电池/UCSI、显示、蓝牙板级 `Nt01BootPolicy.c`、Dock/DP、诊断探针等） |
+| `drivers/QcaBluetooth/` | WCN7850 蓝牙内核驱动：`Nt01BtDriver.cpp`（NT01 板级适配，移植自 caihong `PadBluetooth.cpp`）、H4 VSC 兼容 shim、QcaBluetooth 上游源码（`f61266ce` pin）、`h4-pac-guard.patch`；固件 blob 头（`Nt01BtFwBlob.h`）由 `scripts/build_nt01_bt_objects.py` 从公开镜像下载固件后生成，**不入库** |
+| `patches/` | XNU 与设备补丁序列（含 `vmm-present` 进程过滤等） |
 | `dts/` | SM8650 / NT01 设备树 |
-| `scripts/` | 采集、构建、校验与打包脚本 |
+| `scripts/` | 采集、构建、校验与打包脚本（含 `build_nt01_bt_objects.py` 蓝牙对象库构建、`build_nt01_kernel_bt.py` 蓝牙内核构建） |
 | `docs/` | 设备输入、固件与流程说明 |
 | `STATUS.md` / `CONTINUITY.md` | 真机逐日调试记录与跨会话接续文档（源头是本地工作区） |
 | `ci-workflows-disabled/` | 已停用的 GitHub Actions 工作流（当前不在云端构建） |
@@ -96,7 +101,8 @@
 - [`aeasy88/UniXNU-nt01`](https://github.com/aeasy88/UniXNU-nt01) —— 16 GiB DRAM 内存图修正（`c177aed`）
 - [`breezeczz/UniXNU-caihong`](https://github.com/breezeczz/UniXNU-caihong) —— 一加平板 Pro（OPD2404，同为 SM8650）蓝牙 / DP / AudioReach 实机参考
 - [`yzddmr6/onepluspad-2pro-macos`](https://github.com/yzddmr6/onepluspad-2pro-macos) —— 一加平板 2 Pro（erhai）Stage 0 启动模式与 iCloud/LinkQuality 修复参考
-- [`UniXNU/QcaBluetooth`](https://github.com/UniXNU/QcaBluetooth) —— 高通蓝牙框架（`qbt_tty` → `/dev/cu.BLTH`）
+- [`UniXNU/QcaBluetooth`](https://github.com/UniXNU/QcaBluetooth) —— 高通蓝牙框架（`qbt_tty` → `/dev/cu.BLTH`，pin `f61266ce`）
+- [`ianchb/sheng-firmware`](https://github.com/ianchb/sheng-firmware) —— WCN7850 蓝牙固件公开镜像（`hmtbtfw20.tlv` / `hmtnv20.bin`，构建脚本按 sha256 锁定校验后内嵌）
 
 ## 联系方式
 

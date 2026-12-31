@@ -2,6 +2,8 @@
 // Quad AW882xx SmartPA (0x34..0x37) probe on GENI I2C0 (0x0098c000, SPI 467) for NT01.
 // `audio=1`: verifies I2C0 firmware/clock readiness and probes AW882xx chip ID register 0x00.
 #include <IOKit/IOLib.h>
+#include <sys/sysctl.h>
+#include <string.h>
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <kern/thread.h>
@@ -85,9 +87,36 @@ void audioWorker(void *, wait_result_t) {
     map->release();
     thread_terminate(current_thread());
 }
+
+struct sysctl_oid gAudioDiagOid;
+int gAudioDiagRegistered;
+
+int audioDiagSysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req) {
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "STAGE=%d CFG=%x MASK=%x ID=%x,%x,%x,%x (audio=1 probes I2C0 AW882xx IDs)",
+             (int)nt01_audio_stats[0], (unsigned)nt01_audio_stats[1], (unsigned)nt01_audio_stats[2], (unsigned)nt01_audio_stats[3], (unsigned)nt01_audio_stats[4], (unsigned)nt01_audio_stats[5], (unsigned)nt01_audio_stats[6]);
+    return SYSCTL_OUT(req, buf, strlen(buf) + 1u);
+}
+
+void registerAudioDiagSysctl() {
+    if (gAudioDiagRegistered) return;
+    gAudioDiagRegistered = 1;
+    gAudioDiagOid.oid_parent = &sysctl__kern_children;
+    gAudioDiagOid.oid_number = OID_AUTO;
+    gAudioDiagOid.oid_kind = int(CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_OID2);
+    gAudioDiagOid.oid_name = "nt01_audio_diag";
+    gAudioDiagOid.oid_handler = audioDiagSysctl;
+    gAudioDiagOid.oid_fmt = "A";
+    gAudioDiagOid.oid_descr = "NT01 Audio probe stats";
+    gAudioDiagOid.oid_version = SYSCTL_OID_VERSION;
+    sysctl_register_oid(&gAudioDiagOid);
+}
+
 }  // namespace
 
 extern "C" void nt01_audio_probe(void) {
+    registerAudioDiagSysctl();
     unsigned enabled = 0;
     if (!PE_parse_boot_argn("audio", &enabled, sizeof(enabled)) || enabled == 0u || nt01_audio_stats[0]) {
         return;
