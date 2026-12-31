@@ -1,0 +1,72 @@
+NT01: built-in board boot arguments fallback, 16-bit ASIDs, and AMP cluster flag.
+
+pexpert/gen/bootargs.c reads PE_builtin_boot_args (weakly defined in
+osfmk/kern/static_if_common.c by os:kperf-static-if-builtin-args.patch) when an
+argument is absent from the boot loader command line, keeping DarwinBoot's
+command line well under 1000 bytes. BCM2837.h enables 16-bit hardware ASIDs
+(HAS_16BIT_ASID) and heterogeneous E/P cluster scheduling (__ARM_AMP__) for
+SM8650-AB (2x A520 + 5x A720 + 1x X4).
+diff --git a/pexpert/gen/bootargs.c b/pexpert/gen/bootargs.c
+index 1ef8caa..36275ba 100644
+--- a/pexpert/gen/bootargs.c
++++ b/pexpert/gen/bootargs.c
+@@ -188,13 +188,22 @@ gotit:
+ 	return arg_found;
+ }
+ 
++/*
++ * UniXNU: boot arguments a board builds into its kernel, the switches it always sets, so the boot
++ * loader's command line (DarwinBoot keeps at most 1023 bytes) carries only what changes between
++ * boots. An argument on the command line wins; one absent from it is looked up here (a switch the
++ * board sets is turned off with name=0 on the command line). Defined weakly in static_if_common.c.
++ */
++extern char PE_builtin_boot_args[];
++
+ boolean_t
+ PE_parse_boot_argn(
+ 	const char      *arg_string,
+ 	void            *arg_ptr,
+ 	int                     max_len)
+ {
+-	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, max_len, FALSE);
++	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, max_len, FALSE) ||
++	       PE_parse_boot_argn_internal(PE_builtin_boot_args, arg_string, arg_ptr, max_len, FALSE);
+ }
+ 
+ boolean_t
+@@ -214,7 +223,8 @@ PE_parse_boot_arg_str(
+ 	char            *arg_ptr,
+ 	int                     strlen)
+ {
+-	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, strlen, TRUE);
++	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, strlen, TRUE) ||
++	       PE_parse_boot_argn_internal(PE_builtin_boot_args, arg_string, arg_ptr, strlen, TRUE);
+ }
+ 
+ #if defined(CONFIG_XNUPOST)
+diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
+index d0cd08cb..b12c67b4 100644
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -8,6 +8,12 @@
+ #define NO_MONITOR 1
+ #define NO_ECORE 1
+ 
++/*
++ * NT01 (SM8650-AB): 16-bit hardware ASIDs (TCR_EL1.AS) avoid TLB thrashing
++ * across 250+ macOS processes; pmap_bootstrap() verifies hardware support.
++ */
++#define HAS_16BIT_ASID 1
++
+ #define BCM2837
+ #define ARM_ARCH_TIMER
+ 
+@@ -17,6 +23,8 @@
+ #define __ARM_COHERENT_CACHE__    1
+ #define __ARM_DEBUG__             7
+ #define __ARM64_PMAP_SUBPAGE_L1__ 1
++/* NT01: ADT marks Cortex-A520 cores as E cluster and A720/X4 as P cluster. */
++#define __ARM_AMP__               1
+ 
+ /* Native ARMv8.1+ targets select PAN explicitly; the original A53 target has none. */
+ #if defined(XNU_NATIVE_PAN) && XNU_NATIVE_PAN

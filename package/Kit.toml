@@ -1,0 +1,10 @@
+schema = 1
+
+[kit]
+name = "nt01"
+version = "0.1.0"
+description = "nubia Pad Pro (NT01 / PQ83P02 / qvanise, SM8650) board package for macOS 27.3"
+
+[match]
+arch = "AARCH64"
+fdt_compatible = ["nubia,nt01", "qcom,pineapple"]

@@ -1,0 +1,10 @@
+# Board-specific XNU patch paths for NT01, one per line in application order.
+# Shared arch, soc (xnu-12377) and os (macos-27.3-26C5035r) series are resolved
+# from board.toml [kernel].patch_series before this file.
+0001-nt01-builtin-bootargs-and-16bit-asid.patch
+0002-nt01-cpu-idle-mach.patch
+0003-nt01-amp-edge-scheduler.patch
+0004-nt01-psci-idle.patch
+0005-nt01-kernel-stack-shift.patch
+0006-nt01-source-storage-start.patch
+0007-nt01-macos27-darwin26-compat.patch

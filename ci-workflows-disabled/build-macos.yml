@@ -1,0 +1,470 @@
+name: NT01 macOS Cloud Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Build stage to run on macos-26"
+        type: choice
+        options:
+          - check
+          - kernel
+          - package
+          - firmware
+          - kernel-and-package
+          - full
+        default: kernel
+      page_size:
+        description: "CPU page size (16k/4k hybrid recommended for macOS 27.3)"
+        type: choice
+        options: ["16k", "4k"]
+        default: "16k"
+      runner:
+        description: "GitHub-hosted macOS arm64 runner image (switch if a pool is saturated)"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
+      init_data:
+        description: "Create a new macOS Data seed when running full mode without a saved seed"
+        type: boolean
+        default: false
+      require_vendors:
+        description: "Fail firmware build if NT01 vendor DXEs are not supplied via NT01_UEFI_IMG_URL"
+        type: boolean
+        default: false
+      upload_images:
+        description: "Upload built images (enable ONLY on a private fork; never publish Apple-derived binaries publicly)"
+        type: boolean
+        default: false
+      unique_chip_id:
+        description: "Optional 8-hex-digit platform seed override (else secret UNIXNU_UNIQUE_CHIP_ID or 00000001)"
+        type: string
+        default: ""
+      unixnu_ref:
+        description: "Optional UniXNU/UniXNU ref override (empty uses configs/companion-pins.toml)"
+        type: string
+        default: ""
+      uefi_base_ref:
+        description: "Optional UniXNU/uefi-sheng ref override (empty uses configs/companion-pins.toml)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nt01-macos-${{ github.ref }}-${{ github.event_name }}-${{ inputs.mode || 'check' }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+jobs:
+  static-check:
+    name: Static & Porting Record Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out UniXNU-nt01
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Read companion pins
+        id: pins
+        run: |
+          python3 - device/configs/companion-pins.toml <<'PY'
+          import os, sys, tomllib
+          data = tomllib.loads(open(sys.argv[1], 'rb').read().decode('utf-8'))['companion']
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              for key in ('unixnu', 'uefi', 'sm8550'):
+                  out.write(f'{key}={data[key]["commit"]}\n')
+          PY
+
+      - name: Check out UniXNU core (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ steps.pins.outputs.unixnu }}
+          path: UniXNU
+          submodules: false
+
+      - name: Check out UniXNU-sm8550-common (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sm8550-common
+          ref: ${{ steps.pins.outputs.sm8550 }}
+          path: UniXNU-sm8550-common
+
+      - name: Install dtc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends device-tree-compiler
+
+      - name: Run repository checks, unit tests, DTS compile, and porting record validation
+        run: |
+          python3 device/scripts/check-repository.py
+          python3 -m unittest device/scripts/test_check_memory_map.py device/scripts/test_nt01_drivers.py -v
+          python3 UniXNU/scripts/porting-record.py check --device device
+          dtc -I dts -O dtb -i UniXNU-sm8550-common/dts -o /tmp/nt01.dtb device/dts/nt01.dts
+          ls -lh /tmp/nt01.dtb
+          python3 UniXNU/unixnu defconfig nt01_macos_defconfig -D device
+          python3 UniXNU/unixnu defconfig nt01_macos_4k_defconfig -D device
+          python3 UniXNU/unixnu defconfig nt01_macos_defconfig -D device
+          python3 UniXNU/unixnu status --json -D device > /tmp/nt01-status.json
+          python3 -c "import json; d=json.load(open('/tmp/nt01-status.json')); print('board:', d['name'], 'schema:', d['schema_version'], 'patches:', len(d['patch_order']), 'components:', [m['name'] for m in d['modules'] if m.get('scope')])"
+
+  build-macos:
+    name: Build (${{ inputs.mode || 'kernel' }}, ${{ inputs.page_size || '16k' }})
+    if: github.event_name == 'workflow_dispatch' && inputs.mode != 'check'
+    needs: static-check
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out UniXNU-nt01
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - name: Resolve companion pins
+        id: pins
+        env:
+          OVR_UNIXNU: ${{ inputs.unixnu_ref }}
+          OVR_UEFI: ${{ inputs.uefi_base_ref }}
+        run: |
+          python3 - device/configs/companion-pins.toml <<'PY'
+          import os, sys, tomllib
+          data = tomllib.loads(open(sys.argv[1], 'rb').read().decode('utf-8'))['companion']
+          unixnu = os.environ.get('OVR_UNIXNU') or data['unixnu']['commit']
+          uefi = os.environ.get('OVR_UEFI') or data['uefi']['commit']
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'unixnu={unixnu}\n')
+              out.write(f'uefi={uefi}\n')
+          PY
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ steps.pins.outputs.unixnu }}
+          path: UniXNU
+          submodules: recursive
+
+      - name: Check out uefi-sheng base for LanaiPkg (when building firmware/full)
+        if: inputs.mode == 'firmware' || inputs.mode == 'full'
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: ${{ steps.pins.outputs.uefi }}
+          path: uefi-nt01
+          submodules: false
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode found" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+          DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+          if ! echo "$XCODE_DEV" | grep -q 'Xcode_26\.6'; then
+            python3 - <<'PY'
+          from pathlib import Path
+          for p in Path('UniXNU/scripts').glob('*.py'):
+              text = p.read_text(encoding='utf-8')
+              if "'-Wno-unnecessary-virtual-specifier'" in text and "'-Wno-unknown-warning-option'" not in text:
+                  p.write_text(text.replace("'-Wno-unnecessary-virtual-specifier'", "'-Wno-unknown-warning-option', '-Wno-unnecessary-virtual-specifier'"), encoding='utf-8')
+                  print('Patched warning flag in', p)
+          PY
+          fi
+
+      - name: Install host tools
+        run: |
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison zstd openssl@3 unifdef blacktop/tap/ipsw rustup glslang
+          LLVM_PREFIX=$(brew --prefix llvm)
+          LLD_PREFIX=$(brew --prefix lld)
+          BISON_PREFIX=$(brew --prefix bison)
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Prepare uefi-nt01 overlay & private firmware inputs
+        if: inputs.mode == 'firmware' || inputs.mode == 'full' || inputs.mode == 'kernel' || inputs.mode == 'kernel-and-package'
+        env:
+          BUILD_MODE: ${{ inputs.mode }}
+          UEFI_IMG_URL: ${{ secrets.NT01_UEFI_IMG_URL }}
+          VENDOR_BOOT_URL: ${{ secrets.NT01_VENDOR_BOOT_IMG_URL }}
+          REQUIRE_VENDORS: ${{ inputs.require_vendors }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$UEFI_IMG_URL" ] && { [ "$BUILD_MODE" = "firmware" ] || [ "$BUILD_MODE" = "full" ]; }; then
+            echo "::add-mask::$UEFI_IMG_URL"
+            curl -fsSL --retry 3 "$UEFI_IMG_URL" -o "$RUNNER_TEMP/uefi.img"
+          fi
+          if [ -n "$VENDOR_BOOT_URL" ] && { [ "$BUILD_MODE" = "firmware" ] || [ "$BUILD_MODE" = "full" ]; }; then
+            echo "::add-mask::$VENDOR_BOOT_URL"
+            curl -fsSL --retry 3 "$VENDOR_BOOT_URL" -o "$RUNNER_TEMP/vendor_boot.img"
+          fi
+          if [ "$BUILD_MODE" = "firmware" ] || [ "$BUILD_MODE" = "full" ]; then
+            if [ ! -f "$RUNNER_TEMP/uefi.img" ]; then
+              gh release download nt01-private-inputs-v1 -R "${{ github.repository }}" -p uefi_a.img -D "$RUNNER_TEMP" --clobber || true
+              [ -f "$RUNNER_TEMP/uefi_a.img" ] && mv "$RUNNER_TEMP/uefi_a.img" "$RUNNER_TEMP/uefi.img"
+            fi
+            if [ ! -f "$RUNNER_TEMP/vendor_boot.img" ]; then
+              gh release download nt01-private-inputs-v1 -R "${{ github.repository }}" -p vendor_boot_a.img -D "$RUNNER_TEMP" --clobber || true
+              [ -f "$RUNNER_TEMP/vendor_boot_a.img" ] && mv "$RUNNER_TEMP/vendor_boot_a.img" "$RUNNER_TEMP/vendor_boot.img"
+            fi
+            cp -R device/firmware/. uefi-nt01/
+            if [ -f "$RUNNER_TEMP/uefi.img" ]; then
+              python3 device/scripts/extract-uefi-drivers.py --image "$RUNNER_TEMP/uefi.img" --layout uefi-nt01 --require
+            fi
+            if [ -f "$RUNNER_TEMP/vendor_boot.img" ]; then
+              mkdir -p uefi-nt01/Resources/DTBs
+              python3 device/scripts/extract-firmware-dtb.py --vendor-boot "$RUNNER_TEMP/vendor_boot.img" --tree 4 --output uefi-nt01/Resources/DTBs/nt01.dtb --replace
+              python3 device/scripts/check-memory-map.py --dtb uefi-nt01/Resources/DTBs/nt01.dtb --board device/board.toml --map device/firmware/Platforms/ZTE/nt01Pkg/Library/MemoryMapLib/MemoryMapLib.c -v
+            fi
+            EXTRA=""
+            if [ "$REQUIRE_VENDORS" = "true" ] || [ -f "$RUNNER_TEMP/uefi.img" ]; then
+              if grep -q 'NT01_VENDOR_HW.*=.*1' device/firmware/Platforms/ZTE/nt01Pkg/nt01.dsc; then
+                EXTRA="--require-vendors"
+              fi
+            fi
+            python3 device/scripts/check-nt01-firmware.py --uefi uefi-nt01 --device device $EXTRA
+          fi
+          if [ "$BUILD_MODE" = "kernel" ] || [ "$BUILD_MODE" = "kernel-and-package" ] || [ "$BUILD_MODE" = "full" ]; then
+            gh release download nt01-private-inputs-v1 -R "${{ github.repository }}" -p novatek_ts_fw.bin -D "$RUNNER_TEMP" --clobber || true
+            if [ -f "$RUNNER_TEMP/novatek_ts_fw.bin" ]; then
+              echo "NT01_TOUCH_FW_PATH=$RUNNER_TEMP/novatek_ts_fw.bin" >> "$GITHUB_ENV"
+              ls -lh "$RUNNER_TEMP/novatek_ts_fw.bin"
+            fi
+            mkdir -p "$RUNNER_TEMP/nt01-gpu-fw"
+            gh release download nt01-private-inputs-v1 -R "${{ github.repository }}" \
+              -p gen70900_sqe.fw -p gen70900_aqe.fw -p gmu_gen70900.bin -p gen70900_zap.mbn \
+              -D "$RUNNER_TEMP/nt01-gpu-fw" --clobber
+            echo "NT01_GPU_FW_DIR=$RUNNER_TEMP/nt01-gpu-fw" >> "$GITHUB_ENV"
+            ls -lh "$RUNNER_TEMP/nt01-gpu-fw"
+          fi
+
+      - name: Select defconfig and fetch pinned sources
+        id: cfg
+        env:
+          PAGE_SIZE: ${{ inputs.page_size }}
+        run: |
+          DEFCONFIG="nt01_macos_defconfig"
+          CFG_DIR="nt01_macos"
+          if [ "$PAGE_SIZE" = "4k" ]; then
+            DEFCONFIG="nt01_macos_4k_defconfig"
+            CFG_DIR="nt01_macos_4k"
+          fi
+          cd UniXNU
+          ./unixnu defconfig "$DEFCONFIG" -D ../device --os macos-27
+          ./unixnu fetch -D ../device --os macos-27
+          echo "defconfig=$DEFCONFIG" >> "$GITHUB_OUTPUT"
+          echo "work=UniXNU/out/nt01/macos-27.3-26C5035r/$CFG_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Restore NativeMetal / Mesa build cache
+        if: inputs.mode == 'full'
+        id: metal-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: nt01-nativemetal-v3-${{ inputs.runner || 'macos-15' }}-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: nt01-nativemetal-v3-${{ inputs.runner || 'macos-15' }}-${{ inputs.page_size }}-${{ runner.os }}-
+          path: |
+            ${{ steps.cfg.outputs.work }}/tree/.cache/mesa-work
+            ${{ steps.cfg.outputs.work }}/tree/.cache/mesa-tools
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-tu-macos27
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-tu-macos27.cross
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-compiler-host
+            ${{ steps.cfg.outputs.work }}/tree/build/native-metal-v2-work
+            ${{ steps.cfg.outputs.work }}/tree/build/native-metal-air-seed-macos27
+
+      - name: Restore persistent macOS Data seed cache
+        if: inputs.mode == 'full'
+        id: data-seed-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: nt01-data-seed-v1-macos-27.3-26C5035r-108g
+          path: |
+            ${{ steps.cfg.outputs.work }}/runtime/data.dbr
+            ${{ steps.cfg.outputs.work }}/runtime/inputs.json
+
+      - name: Install Rust toolchain for NativeMetal
+        if: inputs.mode == 'full'
+        run: |
+          RUST_CHANNEL="stable"
+          NM_TC=""
+          for cand in \
+            "${{ steps.cfg.outputs.work }}/tree/drivers/NativeMetal/rust-toolchain.toml" \
+            "UniXNU/drivers/NativeMetal/rust-toolchain.toml"; do
+            if [ -f "$cand" ]; then NM_TC="$cand"; break; fi
+          done
+          if [ -n "$NM_TC" ]; then
+            PARSED=$(python3 - "$NM_TC" <<'PY'
+          import sys, tomllib
+          from pathlib import Path
+          tc = tomllib.loads(Path(sys.argv[1]).read_text()).get('toolchain', {})
+          print(tc.get('channel', 'stable'))
+          PY
+            )
+            [ -n "$PARSED" ] && RUST_CHANNEL="$PARSED"
+          fi
+          echo "Installing Rust channel: $RUST_CHANNEL"
+          rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
+          rustup default "$RUST_CHANNEL"
+
+      - name: Build XNU macOS 27.3 kernel + prelink
+        if: inputs.mode == 'kernel' || inputs.mode == 'kernel-and-package'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd UniXNU
+          ./unixnu build kernel -D ../device --os macos-27
+
+      - name: Build UniXNU UEFI package (UniXNUPkg + DarwinBoot)
+        if: inputs.mode == 'package' || inputs.mode == 'kernel-and-package' || inputs.mode == 'full'
+        run: |
+          cd UniXNU
+          ./unixnu build package -D ../device --os macos-27
+
+      - name: Build uefi-nt01 firmware (SILICIUM_UEFI.fd & boot.img)
+        if: inputs.mode == 'firmware' || inputs.mode == 'full'
+        run: |
+          cd UniXNU
+          ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-nt01
+          if [ "${{ inputs.mode }}" = "firmware" ]; then
+            DTB_ARG=()
+            if [ -f ../uefi-nt01/Resources/DTBs/nt01.dtb ]; then
+              DTB_ARG=(--dtb ../uefi-nt01/Resources/DTBs/nt01.dtb)
+            fi
+            ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-nt01 "${DTB_ARG[@]}" --ramdisk none
+            BOOT_IMG=$(echo out/nt01/macos-27.3-26C5035r/*/boot/boot.img)
+            BOOT_DIR=$(dirname "$BOOT_IMG")
+            python3 ../device/scripts/sign-nt01-boot-avb.py --input "$BOOT_IMG" --output "$BOOT_DIR/boot-avb-96m.img"
+            ls -lh "$BOOT_IMG" "$BOOT_DIR/boot-avb-96m.img" "$BOOT_DIR/boot.json"
+            cat "$BOOT_DIR/boot.json"
+          fi
+
+      - name: Build kernel + payload + boot.img (full mode)
+        if: inputs.mode == 'full'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_SEED: ${{ inputs.unique_chip_id }}
+          SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          INIT_DATA: ${{ inputs.init_data }}
+          PAGE_SIZE: ${{ inputs.page_size }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+        run: |
+          SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
+          CFG_DIR="nt01_macos"
+          if [ "$PAGE_SIZE" = "4k" ]; then CFG_DIR="nt01_macos_4k"; fi
+          cd UniXNU
+          DATA_SEED="out/nt01/macos-27.3-26C5035r/$CFG_DIR/runtime/data.dbr"
+          EXTRA=()
+          if [ -f "$DATA_SEED" ]; then
+            echo "Reusing cached persistent Data seed (preserving Data Volume UUID; ignoring --init-data)"
+            shasum -a 256 "$DATA_SEED"
+            if [ -f "out/nt01/macos-27.3-26C5035r/$CFG_DIR/runtime/inputs.json" ]; then
+              cat "out/nt01/macos-27.3-26C5035r/$CFG_DIR/runtime/inputs.json"
+            fi
+          elif [ "$INIT_DATA" = "true" ]; then
+            EXTRA+=(--init-data)
+          fi
+          # --init-data requires kernel and payload in the same invocation so the new
+          # Data volume UUID is bound into the kernel config before compilation.
+          ./unixnu build kernel payload -D ../device --os macos-27 --uefi ../uefi-nt01 --unique-chip-id "$SEED" "${EXTRA[@]}"
+          if [ -f "$DATA_SEED" ]; then
+            echo "Final Data seed digest:"
+            shasum -a 256 "$DATA_SEED"
+          fi
+          grep -H 'CONFIG_XNU_OWNER_DATA_VOLUME_UUID=' "out/nt01/macos-27.3-26C5035r/$CFG_DIR/.config" || true
+          DTB_ARG=()
+          if [ -f ../uefi-nt01/Resources/DTBs/nt01.dtb ]; then
+            DTB_ARG=(--dtb ../uefi-nt01/Resources/DTBs/nt01.dtb)
+          fi
+          ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-nt01 "${DTB_ARG[@]}"
+          BOOT_IMG=$(echo out/nt01/macos-27.3-26C5035r/*/boot/boot.img)
+          BOOT_DIR=$(dirname "$BOOT_IMG")
+          python3 ../device/scripts/sign-nt01-boot-avb.py --input "$BOOT_IMG" --output "$BOOT_DIR/boot-avb-96m.img"
+          ls -lh "$BOOT_IMG" "$BOOT_DIR/boot-avb-96m.img" "$BOOT_DIR/boot.json"
+
+      - name: Collect sanitized build logs
+        if: always() && steps.cfg.outputs.work != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/public-logs"
+          if [ -d "${{ steps.cfg.outputs.work }}/logs" ]; then
+            cp "${{ steps.cfg.outputs.work }}/logs"/*.log "$RUNNER_TEMP/public-logs/" 2>/dev/null || true
+          fi
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nt01-${{ inputs.mode }}-${{ inputs.page_size }}-logs
+          path: ${{ runner.temp }}/public-logs/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload built images (private fork opt-in only)
+        if: inputs.upload_images == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: nt01-${{ inputs.mode }}-${{ inputs.page_size }}-images
+          retention-days: 1
+          if-no-files-found: warn
+          path: |
+            ${{ steps.cfg.outputs.work }}/kernel/kernel.macho
+            ${{ steps.cfg.outputs.work }}/payload/payload.img
+            ${{ steps.cfg.outputs.work }}/boot/boot.img
+            ${{ steps.cfg.outputs.work }}/boot/boot-avb-96m.img
+            ${{ steps.cfg.outputs.work }}/boot/boot.json
+            uefi-nt01/Build/nt01Pkg/*/FV/SILICIUM_UEFI.fd
+
+      - name: Save NativeMetal / Mesa build cache
+        if: always() && inputs.mode == 'full' && steps.metal-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: nt01-nativemetal-v3-${{ inputs.runner || 'macos-15' }}-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
+          path: |
+            ${{ steps.cfg.outputs.work }}/tree/.cache/mesa-work
+            ${{ steps.cfg.outputs.work }}/tree/.cache/mesa-tools
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-tu-macos27
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-tu-macos27.cross
+            ${{ steps.cfg.outputs.work }}/tree/build/mesa-compiler-host
+            ${{ steps.cfg.outputs.work }}/tree/build/native-metal-v2-work
+            ${{ steps.cfg.outputs.work }}/tree/build/native-metal-air-seed-macos27
+
+      - name: Save persistent macOS Data seed cache
+        if: inputs.mode == 'full' && steps.data-seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: nt01-data-seed-v1-macos-27.3-26C5035r-108g
+          path: |
+            ${{ steps.cfg.outputs.work }}/runtime/data.dbr
+            ${{ steps.cfg.outputs.work }}/runtime/inputs.json
+
+      - name: Cleanup proprietary inputs
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/uefi.img" "$RUNNER_TEMP/vendor_boot.img" "$RUNNER_TEMP/uefi_a.img" "$RUNNER_TEMP/vendor_boot_a.img" "$RUNNER_TEMP/novatek_ts_fw.bin"
+          rm -rf "$RUNNER_TEMP/nt01-gpu-fw" UniXNU/out/ipsw UniXNU/out/feeds uefi-nt01/Binaries/nt01

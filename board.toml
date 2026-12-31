@@ -1,0 +1,344 @@
+# UniXNU board description for nubia Pad Pro (NT01 / PQ83P02 / qvanise, SM8650).
+#
+# Target OS: macOS 27.3 (26C5035r, arm64e) via UniXNU's official macOS profile.
+# SoC package in Mu-Silicium: LanaiPkg (Snapdragon 8 Gen 3 / SM8650).
+# UniXNU SoC source: UniXNU-sm8550-common (GIC/UFS/Apps SMMU/GPU/GMU register
+# bases match SM8650; CPU clusters and Adreno 750 differences are overridden in
+# dts/nt01.dts and configs/nt01_macos_defconfig).
+#
+# Hardware values marked 0 / REQUIRED_DEVICE_INPUT MUST be collected read-only
+# from the target NT01 using scripts/collect-device-inputs.sh and applied via
+# scripts/apply-device-inputs.py before flashing or writing anything to disk.
+
+schema_version = 2
+
+[board]
+name = "nt01"
+soc = "SM8650"
+soc_source = "sm8550"
+os_profile = "macos-27.3-26C5035r"
+description = "nubia Pad Pro (NT01 / PQ83P02 / qvanise, SM8650)"
+kit = "nt01"
+
+[arch]
+# Hybrid mode: 16 KiB CPU pages + 4 KiB GPU SMMU pages.
+# Pass --page-size 4k to scripts/package.sh to switch to nt01_macos_4k_defconfig.
+page_size = 16384
+
+[components]
+# Verified live NT01 macOS 27.3 (arm64e) baseline and native hardware drivers.
+#   - ArmDTPlatform, ArmCpu: built by build-arm-driver.py
+#   - XnuPrelink, DarwinBoot, GopFramebuffer: embedded/tool/firmware stages
+#   - AppleKeyStoreState, SoftwareAES: embedded into libNativeLegacyDisplay.late.a
+#     by device:scripts/build-nt01-drivers-27.py alongside Nt01*.{c,cpp} drivers.
+#
+#   - ShengUfs, RamBlock, VerifiedRoot: SM8650 UFS 4.0 dual-boot storage
+#     (defaults to root-partition=unixnu, signed headers in scripts/policies/macos-27.3-26C5035r/).
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "XnuPrelink",
+  "DarwinBoot",
+  "GopFramebuffer",
+  "AppleKeyStoreState",
+  "SoftwareAES",
+  "ShengUfs",
+  "VerifiedRoot",
+  "RamBlock",
+  "Adreno740",
+  "NativeMetal",
+]
+
+[kernel]
+defconfig = "nt01_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+patch_series = [
+  "arch:patches/xnu/series",
+  "soc:patches/xnu-12377/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu/series",
+]
+# Ordered archive recipes run before the XNU link.
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "device:scripts/build-nt01-source-storage.py",
+  "component:Adreno740",
+  "device:scripts/build-nt01-adreno750.py",
+  "build-adreno740-accelerator.py",
+  "device:scripts/build-nt01-drivers-27.py",
+]
+
+[kernel.embedded_components]
+# Compiled against 26C5035r fixtures inside device:scripts/build-nt01-drivers-27.py
+# and SM8650 dual-boot UFS adapter inside device:scripts/build-nt01-source-storage.py.
+AppleKeyStoreState = "device:scripts/build-nt01-drivers-27.py"
+SoftwareAES = "device:scripts/build-nt01-drivers-27.py"
+ShengUfs = "device:scripts/build-nt01-source-storage.py"
+RamBlock = "device:scripts/build-nt01-source-storage.py"
+
+[device_tree]
+source = "device:dts/nt01.dts"
+include_dirs = ["soc:dts"]
+
+[userdata]
+# Dual-boot unixnu partition carved from tail of sda12 (3302440..61521914, 222.09 GiB):
+# 128.00 GiB 1 MiB-aligned unixnu slice, leaving 94.09 GiB for Android 15 userdata.
+first_lba = 27967232
+last_lba = 61521663
+lba_bytes = 4096
+
+[firmware]
+# uefi-nt01 is assembled on top of UniXNU/uefi-sheng (Mu-Silicium with LanaiPkg)
+# by overlaying firmware/ from this repository and extracting NT01 vendor DXEs
+# from the stock uefi.img using scripts/extract-uefi-drivers.py.
+config = "nt01"
+dsc = "Platforms/ZTE/nt01Pkg/nt01.dsc"
+fd = "Build/nt01Pkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+preflight = ["device:scripts/check-nt01-firmware.py"]
+submodules = [
+  "Common/Mu",
+  "Common/Mu_OEM_Sample",
+  "Silicium-ACPI",
+  "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl",
+]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}",
+  "{uefi}/Platforms/ZTE",
+  "{tree}/package",
+  "{tree}/drivers/DarwinBoot",
+  "{edk2}",
+  "{uefi}/Common/Mu",
+  "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm",
+  "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI",
+  "{uefi}/Silicium-ACPI/Platforms/ZTE",
+  "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+]
+
+[firmware.defines]
+DEVICE_MODEL = "nt01"
+ENABLE_SECUREBOOT = "1"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "nt01-research"
+
+[bootimg]
+max_image_bytes = 202375168
+
+[bootimg.image]
+# Live NT01 boot_a & vendor_boot_a both use Android Boot Image Header v4.
+base = 0x0
+kernel_offset = 0x8000
+tags_offset = 0x1e00000
+pagesize = 4096
+header_version = 4
+kernel_compression = "none"
+append_dtb = false
+embed_ramdisk_in_kernel = true
+ramdisk_compression = "uefi-chunks"
+ramdisk_max_bytes = 199229440
+
+# Contiguous splash reservation verified read-only from live NT01
+# /proc/device-tree/reserved-memory/splash_region (0xe3940000 + 0x2b00000).
+[[bootimg.dtb_node]]
+path = "/reserved-memory/splash_region"
+props = [
+  { name = "label", type = "s", value = "cont_splash_region" },
+  { name = "reg", type = "x", value = ["0x0", "0xe3940000", "0x0", "0x2b00000"] },
+]
+
+[payload]
+volume = "NT01ESP"
+size_mib = 256
+root_policies = "{tree}/build/nt01-source-storage/root-policies.bin"
+loader = "firmware"
+title = "UniXNU macOS 27"
+dram_size = "0x80000000"
+# Disabled under Xcode 26.3 (macos-15) where .align 12 after __start uses non-zero
+# padding rejected by patch-xnu-entry-probe.py; vc-text=1 + serial=3 already render
+# full live boot/panic output on the panel and pre-payload __fips_hmacs is valid.
+panic_screen = false
+tools = true
+timeout = 3
+# Keep command line well under DarwinBoot's 1000-byte limit.
+# Always-on kernel tuning switches (sched_preemption_disable_debug_mode=0,
+# interrupt-masked-debug-mode=0, validation_disables=0x11040, timebase-user=1,
+# cs-lazy=1, boot-payload-release=1, acm_fastsim=1, disable-watchdogd=1,
+# kernel_stack_pages=2, vmm-hide=...) live in package/Nt01BootPolicy.c.
+# Direct-MMIO probes (touch=4, backlight=1, cpufreq=4, thermal=1, usb=2, audio=1,
+# wifi=1, bluetooth=1, buttons=1) are staged off during first desktop bring-up after
+# Test 9 hit ZTE Crashdump 19D2:0112 on unclocked QUP/SMMU MMIO; re-enable one by one
+# once macOS 27.3 desktop renders.
+# Test 16 enables landscape orientation (fb-rotate=1, USB-C on the right) and
+# clock-gated touch/stylus/pointer, LP8556 backlight + standby, physical buttons
+# Consumer Control HID, and USB-C OTG host while dropping verbose exec-log=1.
+# Test 16b (e88b912, run 52304589361) reached the macOS 27.3 desktop on hardware;
+# Test 16d removed blocking nt01-diag-hold=15 (Test 16c) and synthetic mouse
+# pointer (opt-in via nt01-touch-pointer=1); Test 16e enables live -v diagnostics,
+# removes unverified GPIO 161 reset per DTBO[15], and guards rotated GPU-fence
+# waits behind live Adreno fence publication.
+# Test 20 enables cpufreq=4, thermal=1, rotated dirty-tile 64-bit scanout,
+# low-latency touch + CPU interaction boost, and one-shot boot wake.
+# Test 21 adds aks-screen-lock=0 and hardens SPMI dsb sy + Power button debounce.
+# Test 23 switches usb=3 (AppleUSBXDCI Device mode; usb=2 remains available for Host mode).
+# Test 24 restores usb=2 Host mode (macOS 27.3 has no lockdownd), boots ADSP from modem_a
+# for PMIC GLINK real battery/charging (adsp=2), and trains WCN7850 PCIe0 link (wifi=2).
+kernel_args = [
+  "serial=3",
+  "debug=0x14e",
+  "vc-text=1",
+  "-v",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "vm_compression_limit=163840",
+  "smp=1",
+  "armcpu-edge=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "no-lc=1",
+  "uefi-watchdog=1",
+  "offline-mobile-graphics-load=1",
+  "offline-legacy-register=1",
+  "offline-legacy-gop=1",
+  "offline-legacy-unit-scale=2",
+  "offline-legacy-pm=1",
+  "offline-legacy-validate=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-cpu-present=1",
+  "offline-legacy-phase=4",
+  "offline-key-events=1",
+  "fb-rotate=1",
+  "vsync=120",
+  "vsync-fixed=1",
+  "fb-half=2",
+  "ca-triple-buffer=1",
+  "aks=1",
+  "aks-sls=3",
+  "aks-screen-lock=0",
+  "aks-data-identity=2",
+  "apfs-boot-shim=1",
+  "timebase-hz=24000000",
+  "ethernet=1",
+  "gpu-power=9",
+  "gpu-metal=1",
+  "gpu-addon=1",
+  "fb-gpu=1",
+  "fb-bgra=1",
+  "gpu-preempt=0",
+  "touch=4",
+  "backlight=1",
+  "buttons=1",
+  "usb=2",
+  "adsp=2",
+  "wifi=2",  # PCIe0/MHI link probe up to state 13; wifi=3 runs nt01_wifi_runtime_start() (unverified on HW)
+  "battery=1",
+  "cpufreq=4",
+  "thermal=1",
+  "native-source-storage=1",
+  "native-ufs-root=1",
+  "root-partition=unixnu-root",
+  "data-partition=unixnu-data",
+  "data-persist=2",
+]
+# Verified 26C5035r signed-text fixups applied after code-signing validation:
+# 1. QuartzCore IOMFBDisplay::framebuffer_pixel_format (BGRA instead of RGhA under vmm-present)
+# 2. QuartzCore IOMFBDisplay::clone_update (allow Metal cloning during AirPlay mirroring)
+# 3. appstoreagent MacLaunchServicesCatalog (scan /System/Volumes/Data)
+# 4. AppPredictionClient +[ATXAppDisplayIdentifiers supportsAppWithRecord:] (firmlinked apps)
+text_fixups = [
+  "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
+  "dyld_shared_cache_arm64e.03,5dfde50,c332082a,e303162a",
+  "appstoreagent,6d3388,412a009021801f91,c12a009021803391",
+  "dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294",
+]
+
+[payload.install]
+title = "Initialize macOS Data and boot"
+confirm = "Erase macOS Data and initialize it from this installation seed?"
+confirm_titles = ["Initialize Data and boot"]
+confirm_args = ["data-reset=1 aks-data-identity=2"]
+
+[payload.runtime]
+tool = "device:scripts/build-nt01-boot-runtime.py"
+target = "macos27"
+build = "26C5035r"
+# Adreno 750v2 NativeMetal 3 plugin staged to /Library/GPUBundles via gpu-addon=1.
+gpu_addon = true
+data_seed_tool = "scripts/make-macos-data-seed.py"
+skip_setup = true
+# Inside 128.00 GiB unixnu: ~16.41 GiB SHNGROOT v2 + 1.00 GiB log reserve + 108.00 GiB Data = 125.41 GiB (~2.59 GiB margin).
+data_gib = 108
+boot_shims = true
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+
+[payload.adt]
+# Mac17,11 chip ID required by macos-27.3-26C5035r profile.
+chip_id = "6050"
+# Verified 2026-12-31: default kernel_args do not set window-auto=0, so DarwinBoot (gitlink 28bf7ae,
+# BLOCK_SIZE=SIZE_32MB required for 16K pages) widens to the 14 GiB high span above. Adding
+# window-auto=0 falls back to the conservative ~6.35 GiB span with this 6 GiB window (that exact
+# conservative combination already booted our 16 GiB unit to the Chinese macOS 26C5035r desktop
+# with touch working via aks-screen-lock=0 and data-persist=2 on data-partition=unixnu-data).
+# Fallback 6 GiB high DRAM window for the 16 GiB SKU. With window-auto enabled,
+# DarwinBoot widens this to the 14 GiB high span (0x880000000..0xBFFFFFFFF);
+# Bank-0 DXE Heap is still adopted below the window.
+owned_memory_size = "0x180000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xd0000000:0x70000"]
+loader_inputs = true
+cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
+psci_method = "smc"
+packed_data_ramdisk = true
+unique_chip_id = "required"
+
+[adt.chosen.bytes]
+# Valid empty 24-byte SCfg v2 header: prevents 5-second synchronous
+# AppleDiagnosticDataAccessReadOnly stall on every AppKit app launch.
+syscfg-v2-data = "676643531800000018000000000002000000000000000000"
+
+[adt.product.string]
+# Display name only; hw.cpufamily stays non-Apple.
+product-soc-name = "Qualcomm Snapdragon 8 Gen 3"
+# Force sRGB so WindowServer does not choose 64-bit wide-gamut '&w4a' rejected by 8-bit GOP.
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+
+[adt.product.u32]
+# NT01 has no MacBook Pro camera notch.
+partially-occluded-display = 0
+thin-bezel = 1
+
+[adt.defaults.u32]
+sleep-disabled = 1
+# SM8650 has no Apple PMGR or SEP: avoids AMFI "No PMGR?" panic.
+vmm-present = 1
+"kern.maxvnodes" = 65536
+
+[adt.chosen.u32]
+# SM8650 has no Apple CTRR hardware lock.
+kernel-ctrr-to-be-enabled = 0
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
+
+[package]
+unixnu = "../UniXNU"
+boot_partition_bytes = 100663296
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "nt01_macos_defconfig"

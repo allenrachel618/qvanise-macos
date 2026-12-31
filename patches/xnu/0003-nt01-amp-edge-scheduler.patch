@@ -1,0 +1,107 @@
+NT01 AMP Edge cluster scheduling defaults and valid non-decreasing matrix.
+
+UT/BG buckets default to the boot E cluster (cpu0-1, Cortex-A520) and
+FIXPRI/FG/IN/DF buckets default to the P cluster (cpu2-7, 5x A720 + X4).
+P -> E stays closed (overridable via edge-pe-spill=1) and E -> P enables
+weighted steal with PERMISSIVE_MIGRATION_BUCKET gate so idle P cores drain
+heavy E queues.
+diff --git a/osfmk/kern/sched_clutch.c b/osfmk/kern/sched_clutch.c
+index 768efa7f..b27d2913 100644
+--- a/osfmk/kern/sched_clutch.c
++++ b/osfmk/kern/sched_clutch.c
+@@ -1379,6 +1379,28 @@ sched_clutch_bucket_init(
+ 	queue_init(&clutch_bucket->scb_thread_timeshare_queue);
+ }
+ 
++#if CONFIG_SCHED_EDGE
++/*
++ * NT01: no Apple performance controller recommends clusters here, so a thread group starts with its
++ * fixed priority to default buckets on the first P cluster (A720/X4) and its utility and background
++ * buckets on the boot E cluster (A520).
++ */
++static pset_id_t
++sched_edge_default_preferred_pset(sched_bucket_t bucket)
++{
++	if (bucket >= TH_BUCKET_SHARE_UT) {
++		return sched_boot_pset->pset_id;
++	}
++	const ml_topology_info_t *topology = ml_get_topology_info();
++	for (unsigned int i = 0; i < topology->num_clusters; i++) {
++		if (topology->clusters[i].cluster_type == CLUSTER_TYPE_P) {
++			return (pset_id_t)topology->clusters[i].cluster_id;
++		}
++	}
++	return sched_boot_pset->pset_id;
++}
++#endif /* CONFIG_SCHED_EDGE */
++
+ /*
+  * sched_clutch_bucket_group_init()
+  *
+@@ -1401,7 +1423,11 @@ sched_clutch_bucket_group_init(
+ 
+ 	os_atomic_store(&clutch_bucket_group->scbg_timeshare_tick, 0, relaxed);
+ 	os_atomic_store(&clutch_bucket_group->scbg_pri_shift, INT8_MAX, relaxed);
++#if CONFIG_SCHED_EDGE
++	os_atomic_store(&clutch_bucket_group->scbg_preferred_pset, sched_edge_default_preferred_pset(bucket), relaxed);
++#else /* CONFIG_SCHED_EDGE */
+ 	os_atomic_store(&clutch_bucket_group->scbg_preferred_pset, sched_boot_pset->pset_id, relaxed);
++#endif /* CONFIG_SCHED_EDGE */
+ 	/*
+ 	 * All thread groups should be initialized to be interactive; this allows the newly launched
+ 	 * thread groups to fairly compete with already running thread groups.
+@@ -1473,7 +1499,12 @@ sched_clutch_destroy(
+ static pset_id_t
+ sched_edge_clutch_bucket_group_preferred_pset(sched_clutch_bucket_group_t clutch_bucket_group)
+ {
+-	return os_atomic_load(&clutch_bucket_group->scbg_preferred_pset, relaxed);
++	pset_id_t pset_id = os_atomic_load(&clutch_bucket_group->scbg_preferred_pset, relaxed);
++	/* NT01: the P pset exists only once its first core registers; until then run on boot pset. */
++	if (os_atomic_load(&pset_array[pset_id], acquire) == PROCESSOR_SET_NULL) {
++		return sched_boot_pset->pset_id;
++	}
++	return pset_id;
+ }
+ 
+ static pset_id_t
+@@ -6357,9 +6388,15 @@ sched_edge_cpu_init_completed(void)
+ 	/* E -> E */
+ 	edge_config_defaults[PSET_AMP_E][PSET_AMP_E] = free_spill;
+ 	/* P -> E */
+-	edge_config_defaults[PSET_AMP_P][PSET_AMP_E] = weighted_spill;
++	uint32_t nt01_edge_pe_spill = 0;
++	PE_parse_boot_argn("edge-pe-spill", &nt01_edge_pe_spill, sizeof(nt01_edge_pe_spill));
++	edge_config_defaults[PSET_AMP_P][PSET_AMP_E] = nt01_edge_pe_spill ? weighted_spill : no_spill;
+ 	/* E -> P */
+-	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] = no_spill;
++	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] = (sched_clutch_edge){
++		.sce_migration_weight = weighted_spill.sce_migration_weight,
++		.sce_migration_allowed = 0,
++		.sce_steal_allowed = 1,
++	};
+ #if HAS_MCORE
+ 	/* M -> M */
+ 	edge_config_defaults[PSET_AMP_M][PSET_AMP_M] = free_spill;
+@@ -6444,6 +6481,10 @@ sched_edge_cpu_init_completed(void)
+ 				 * values when deciding to enforce performance islands for certain buckets.
+ 				 */
+ #endif /* CONFIG_SCHED_PERF_ISLANDS */
++				if ((src_pset->pset_type == PSET_AMP_E) && (dst_pset->pset_type == PSET_AMP_P) &&
++				    (bucket == PERMISSIVE_MIGRATION_BUCKET)) {
++					edge_config.sce_migration_allowed = 1;
++				}
+ 				sched_edge_config_set(src_pset_id, dst_pset_id, bucket, edge_config);
+ 				if (edge_config.sce_migration_allowed) {
+ 					src_pset->max_parallel_cores[bucket] += dst_pset->cpu_set_count;
+diff --git a/libkern/os/atomic_private.h b/libkern/os/atomic_private.h
+--- a/libkern/os/atomic_private.h
++++ b/libkern/os/atomic_private.h
+@@ -148,7 +148,7 @@
+  * @discussion
+  * OS_ATOMIC_USE_LLSC implies OS_ATOMIC_HAS_LLSC.
+  */
+-#if defined(__arm64__) && defined(__ARM_ARCH_8_2__)
++#if defined(__arm64__) && (defined(__ARM_ARCH_8_2__) || defined(__ARM_FEATURE_ATOMICS))
+ #define OS_ATOMIC_USE_LLSC  0
+ #else
+ #define OS_ATOMIC_USE_LLSC  OS_ATOMIC_HAS_LLSC

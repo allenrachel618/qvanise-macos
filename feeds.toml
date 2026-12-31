@@ -1,0 +1,10 @@
+# Source pins for UniXNU-nt01. `unixnu fetch` resolves these into unixnu.lock.
+
+[[source]]
+name = "sm8550"
+kind = "soc"
+git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
+# Pinned SM8550 common commit verified by UniXNU-sheng.
+# Supplies dts/sm8550.dtsi, configs/sm8550.config, kits/Sm8550Platform and
+# patches/xnu-12377/series.
+commit = "507be685956d29a7e0f256f44547b732618c5375"

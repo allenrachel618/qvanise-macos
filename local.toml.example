@@ -1,0 +1,6 @@
+# Copy to local.toml (ignored by Git) for machine-specific source overrides.
+
+[[source]]
+kind = "soc"
+name = "sm8550"
+local = "../UniXNU-sm8550-common"

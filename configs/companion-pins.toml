@@ -1,0 +1,14 @@
+# Pinned companion repository commits for reproducible GitHub Actions cloud builds.
+# Update these 40-character SHAs intentionally when rebasing onto newer UniXNU releases.
+
+[companion.unixnu]
+repository = "UniXNU/UniXNU"
+commit = "ccd2dc1b4e25d518e007812f39ce375164c8cebe"
+
+[companion.uefi]
+repository = "UniXNU/uefi-sheng"
+commit = "f8cd5789f33614fabee0901fbb512b050efbaa58"
+
+[companion.sm8550]
+repository = "UniXNU/UniXNU-sm8550-common"
+commit = "507be685956d29a7e0f256f44547b732618c5375"

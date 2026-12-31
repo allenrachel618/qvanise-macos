@@ -1,0 +1,36 @@
+version = 1
+
+[boot]
+timeout = 3
+default = "macos"
+
+[[entry]]
+id = "macos"
+title = "UniXNU macOS 27 (NT01)"
+type = "xnu"
+path = "EFI/UniXNU/kernel.macho"
+
+[[entry]]
+id = "safe"
+title = "Safe Console Boot (NT01)"
+type = "xnu"
+path = "EFI/UniXNU/kernel.macho"
+args = "-v serial=3 debug=0x14e -no_slto_panic kt_fixed_zones=120 use_contiguous_hint=0 cpufreq=1 thermal=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-phase=4 aks=1 aks-sls=3"
+
+[[entry]]
+id = "reset"
+title = "Restart (Android / Bootloader)"
+type = "action"
+action = "reset"
+
+[[entry]]
+id = "shutdown"
+title = "Power off"
+type = "action"
+action = "shutdown"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware"
+type = "action"
+action = "exit"

@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// nubia Pad Pro (NT01 / PQ83P02 / qvanise, SM8650-AB "pineapplep", soc_id=577 rev 2.0).
+//
+// Includes sm8550.dtsi from the pinned UniXNU-sm8550-common source because
+// UniXNU has no standalone sm8650-common yet and core MMIO bases match:
+//   GICD      0x17100000 / 0x10000
+//   GICR x 8  0x17180000 / 0x200000
+//   UFS host  0x01d84000 / 0x3000
+//   UFS PHY   0x01d80000 / 0x2000
+//   GPU       0x03d00000 / 0x40000   (Adreno 750v2)
+//   GPU SMMU  0x03da0000 / 0x40000
+//   Apps SMMU 0x15000000 / 0x100000
+//
+// Verified NT01 deltas vs SM8550:
+//   TLMM      0x0f000000 (GPIO tile 0x0f100000)
+//   GMU       0x03d69000 (not 0x03d6a000)
+//   EPSS      4 domains 0x17d91000..0x17d94000 (2+3+2+1 cores)
+//   Panel     native portrait 1800x2880 (144/120/90/60 Hz video mode)
+//   RAM       16 GiB SKU (low bank 0x80000000..0x100000000; high banks
+//             0x880000000+0x2f700000, 0x8b0000000+0x08f00000,
+//             0x8c0000000+0x240000000, 0xb00000000+0x100000000)
+
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "nubia Pad Pro (NT01)";
+    compatible = "nubia,nt01", "qcom,pineapple-mtp", "qcom,pineapple";
+
+    // Low DRAM window from Qualcomm DRAM base 0x80000000 (2 GiB handoff window).
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    // Contiguous splash framebuffer verified from live NT01 /proc/device-tree/reserved-memory.
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        splash_region: framebuffer@e3940000 {
+            label = "cont_splash_region";
+            reg = <0 0xe3940000 0 0x2b00000>;
+            no-map;
+        };
+    };
+
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+};
+
+// SM8650-AB CPU topology (verified from live NT01 DTB /cpus/cpu@* qcom,freq-domain):
+//   cpu0-1  arm,cortex-a520  d0 EPSS 0x17d91000 (max 2265600 kHz, min 364800 kHz)
+//   cpu2-4  arm,cortex-a720  d3 EPSS 0x17d94000 (max 3148800 kHz, min 499200 kHz)
+//   cpu5-6  arm,cortex-a720  d1 EPSS 0x17d92000 (max 2956800 kHz, min 499200 kHz)
+//   cpu7    arm,cortex-x4    d2 EPSS 0x17d93000 (max 3302400 kHz, min 480000 kHz)
+&cpu0 { compatible = "arm,cortex-a520"; unixnu,cluster-type = "E"; };
+&cpu1 { compatible = "arm,cortex-a520"; unixnu,cluster-type = "E"; };
+&cpu2 { compatible = "arm,cortex-a720"; unixnu,cluster-type = "P"; };
+&cpu3 { compatible = "arm,cortex-a720"; unixnu,cluster-type = "P"; };
+&cpu4 { compatible = "arm,cortex-a720"; unixnu,cluster-type = "P"; };
+&cpu5 { compatible = "arm,cortex-a720"; unixnu,cluster-type = "P"; };
+&cpu6 { compatible = "arm,cortex-a720"; unixnu,cluster-type = "P"; };
+&cpu7 { compatible = "arm,cortex-x4";   unixnu,cluster-type = "P"; };
+
+// Enable SM8650 UFS 4.0 host & PHY (dual-boot defaults to GPT root-partition=unixnu).
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+
+// Adreno 750v2 uses Nt01GpuProbe (GMU 0x03d69000); keep SM8550 A740 nodes disabled.
+// &gpu { status = "okay"; };
+// &gmu { status = "okay"; };
+// &gpu_smmu { status = "okay"; };
