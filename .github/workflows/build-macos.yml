@@ -152,7 +152,7 @@ jobs:
       - name: Build userland helpers (nt01-rot, BAA dylib, AudioHAL)
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          bash device/tools/build-userland.sh out/userland
+          bash device/tools/build-userland.sh "${{ github.workspace }}/out/userland"
 
       - name: Download v9c base image and pack boot image (package/full)
         if: inputs.mode == 'package' || inputs.mode == 'full'
