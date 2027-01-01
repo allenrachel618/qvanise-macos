@@ -128,9 +128,9 @@
 - 用 `_build_perf_zh.py` 这类本地增量重封脚本生成 `nt01-menu-base.img`（自校验 `tomllib.loads` 通过、文件大小仍为 `100,663,296` B、FAT 里的 `kernel.macho` sha256 与底包完全一致）。
 
 ### 3.2 编译 Stage 0 二进制 `stage0.bin`（建议上 Mac mini，几分钟搞定）
-- Mac mini 连接方式（**必须在 Windows 下用 `ssh.exe`**，WSL 里连不通 `100.103.167.125`）：
-  - `C:\Windows\System32\OpenSSH\ssh.exe -i <LOCAL_WORKSPACE>\macos-qvanise\private\sshtmp\id_ed25519_macmini -o StrictHostKeyChecking=no chuzu@100.103.167.125 '<命令>'`
-  - Mac 租期到 **2027-01-01 15:00 GMT+8**，抓紧先把 Stage 0 编好并把 `stage0.bin` 拉回 Windows/WSL 本地。Mac 远端 Python 3.13 路径：`/Users/chuzu/.qvanise-bin/python3`。
+- Mac mini 连接方式（**必须在 Windows 下用 `ssh.exe`**，WSL 里连不通 `<remote-ip>`）：
+  - `C:\Windows\System32\OpenSSH\ssh.exe -i <LOCAL_WORKSPACE>\macos-qvanise\private\sshtmp\id_ed25519_macmini -o StrictHostKeyChecking=no <user>@<remote-ip> '<命令>'`
+  - Mac 租期到 **2027-01-01 15:00 GMT+8**，抓紧先把 Stage 0 编好并把 `stage0.bin` 拉回 Windows/WSL 本地。Mac 远端 Python 3.13 路径：`~/.qvanise-bin/python3`。
 - 在 Mac 上 `git clone --depth 1 https://github.com/yzddmr6/onepluspad-2pro-macos.git` 后，进入 `boot/stage0` 目录用 `Makefile` 编译：
   - 使用 `Makefile` 默认 clang 分支：`make OUT=/tmp/nt01-s0 CC=clang OBJCOPY=<llvm-objcopy路径> OBJDUMP=<llvm-objdump路径> TARGET_FLAGS="--target=aarch64-none-elf"`（llvm-objcopy/objdump 在 `/opt/homebrew/opt/llvm/bin/` 下，可先 `ls` 确认；`Makefile` 自带“零重定位、只有 `.text` 段、不用 FP/SIMD 寄存器”自检，编译不过说明标志不对）。
   - 产物 `stage0.bin` 必须满足：`STAGE0_META_BYTES(272) + STAGE0_STACK_BYTES(8192) < len <= 65536`，且含唯一一次 `STAGE0-META-V1\0\0` 标记（`boot-hook.py` 的 `validate_stage0_template` 会检查）。scp 拉回本地 Windows 工作目录。

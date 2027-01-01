@@ -2,38 +2,47 @@
 
 面向 **努比亚平板 Pro（nubia Pad Pro，内部代号 `NT01` / 型号 `PQ83P02` / 代号 `qvanise`；高通骁龙 8 Gen 3 `SM8650` + Adreno 750，16 GiB LPDDR5X + 512 GiB UFS 4.0）** 的 **UniXNU** 设备适配仓库，目标系统为 **macOS 27.3（`26C5035r`，arm64e，16 KiB 页）**。
 
-**联系方式：1017014456@qq.com**（问题、数据补充、实机测试结果欢迎邮件联系；也可以在 Issues 留言）
 
-> 最后更新：2027-01-01（真机逐日调试记录见本地工作区 `STATUS.md` 与 `CONTINUITY.md`）
+> 最后更新：2027-01-01（完整逐日记录见 `STATUS.md`；**从零复现请看 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)**）
 
 ---
 
 ## 一句话进度
 
-截至 2027-01-01：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。**蓝牙（WCN7850）真机修复成功**（含双向连接：入方向 page 扫描已由内核 shim 强制打开）；**系统内存从 6.47 GiB 修到 14.35 GiB**（DarwinBoot `window-auto` 动态窗口）；**扬声器 M1 引擎已并入**（4×AW88261 全识别、ADSP 音频图零错误、CoreAudio HAL 插件 12/12 探针通过，出声只差 TDM BCLK 到功放——与上游同一个待解问题，等上游修复）。当前主线：**显示管线（DPU 直出）** 与 **Apple 账户登录实测**。
+截至 2027-01-01：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示（DPU 零拷贝直出 + WindowServer 90° 软件旋转 + HiDPI 1440×900 pt @ 2880×1800 px 横屏）、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。**蓝牙（WCN7850）真机修复成功**（含双向连接：入方向 page 扫描已由内核 shim 强制打开）；**系统内存从 6.47 GiB 修到 14.35 GiB**（DarwinBoot `window-auto` 动态窗口）；**扬声器 M1 引擎已并入**（4×AW88261 全识别、ADSP 音频图零错误、CoreAudio HAL 插件 12/12 探针通过，出声只差 TDM BCLK 到功放——与上游同一个待解问题）；**Apple 账户登录的 BAA 兼容层与设备身份（serial/MLB）已注入生效**（端到端登录仍待实测）。**复现方式**：`docs/REPRODUCE.md`（无需本地 Mac、无需私有文件；GitHub Actions `mode=check` / `mode=kernel` 零 Secret 可跑）。
 
 ---
 
-## 当前状态（2026-12-31）
+## 当前状态（2027-01-01）
 
 | 模块 | 状态 | 真机验证情况与说明 |
 | --- | --- | --- |
 | 启动链 | ✅ 已通 | 原厂 AVB 解锁 ABL → `uefi-nt01`（Mu-Silicium）→ `DarwinBoot` → XNU → macOS 27.3；全程单次 `fastboot boot`，不写分区 |
-| 内屏显示 | ✅ 可用 | `GopFramebuffer` 帧缓冲 + CPU 拷贝 + 软件旋转，中文界面正常；DPU 硬件零拷贝直出（`dpu=2 dpu-scanout=2`）仍在调 |
+| 内屏显示 | ✅ 零拷贝直出 | `GopFramebuffer` 9c23b508：`fb-rotate=0` 面板原生竖屏时序 + WindowServer 90° 软件旋转得到横屏 1440×900 pt @ 2880×1800 px（2x HiDPI）；`fb-ignore-dst=1 dpu=2 dpu-scanout=2` 下旋转后的 full-frame swap 直接 DPU 直出（`direct_flips` 增长、`COPYN=0`、`XFER=0`）；内核/镜像见 `v9c` Release |
 | 触控 | ✅ 可用 | `Nt01TouchProbe` + 内嵌 `novatek_ts_fw.bin`；`kern.nt01_touch_diag` 显示 `frames/contacts/hid` 正常增长；曾有偶发“完全点不动”，该次启动后无法复现，保留基线继续观察 |
-| GPU | ✅ 工作 | `NativeAdrenoMetal`（Adreno 750）已加载，HFI DCVS 231–720 MHz；当前卡顿主因是内屏仍走 CPU 拷贝路径 |
+| GPU | ✅ 工作 | `NativeAdrenoMetal`（Adreno 750）已加载，HFI DCVS 231–720 MHz；显示已切到 DPU 零拷贝直出，不再走 CPU 拷贝/旋转路径 |
 | Wi-Fi | ✅ 真机确认可用 | 上游 `4a80fa9` 修复 + `wifi=3` + 4 个 ath12k 固件；含 SMMU/DMA 映射、`weak_import` 固件读取、WLAN MAC 合成、HUD 支持（2026-12-31 18:34 用户确认可用） |
 | 蓝牙（WCN7850） | ✅ 真机修复 | 全链路真机验证通过：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。内核态 H4 Broadcom/Apple **VSC 兼容 shim** 真机拦截 68 条 VSC（fc79/fc2e/fc4c/fc4e/ff5e，零标准错误）。`bluetoothd` VM 跳过根因用 XNU `hvg_sysctl.c` 的 `vmm-hide=bluetoothd,BlueTool,bluetoothuserd` 修复。2027-01-01 真机复验：bluetoothd 走完芯片初始化（`Stack initialization complete` → `StackStarted`），`system_profiler` **`State: On`**、Chipset BCM_4355、MAC `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。01-01 已实测配对：平板→手机（MEIZU 22）SSP 数字比较配对+ACL/GATT 连接成功、手机保存绑定。**入方向修复**：栈从不写 `Write_Scan_Enable` 的 page 位，shim 在 `0x0c1a` 上强制置位（真机 `scan_en=2`），手机/键盘现在可寻呼平板。完整修复方案见下文「蓝牙修复全解」。 |
-| 扬声器 | 🚧 未移植 | 已确认 4 颗 **AW88261**、提取原厂 `aw882xx_acf.bin`、核对 I2C0（`0x0098c000`，地址 `0x34..0x37`）与 AudioReach 端口（RX `0x1006` / TX `0x1007`）；待移植 AW882xx + AudioReach + CoreAudio HAL |
+| 扬声器 | 🚧 已并入（出声待上游） | **M1 扬声器引擎已并入**：4×AW88261 全识别（PID 0x2113）、ADSP 音频图 `snt=541 dn=541` 零错误、CoreAudio HAL 插件 `NT01AudioHAL.driver` 12/12 探针通过、Control Center 可见 “NT01 SmartPA Speakers”；`audio=2`。出声仅剩 TDM BCLK 到功放（与上游同一待解项） |
 | CPU 调频 / 温控 | ✅ 工作 | `cpufreq=4`、`thermal=1`；实测 2265/2956/3302/3148 MHz，高负载温度约 86°C |
 | ADSP / 电池 | ✅ 工作 | `adsp=2`，与 ADSP 的 GLINK 通道已打通；电量 100%、充电电流 1496 mA 读数正常 |
 | USB Host | ✅ 控制器已起 | `usb=2`（AppleUSBXHCI Host）已起来，内核含 HID/存储类驱动；暂未枚举到外设 |
 | 拓展坞 / DP AltMode | 🚧 部分 | UCSI `stat=0x202b0000 conn=1 usb=1` 可读到插拔；AltMode `PAN_EN/ACK` 有收发，但 `svid=0`（未协商出 `0xff01` DP）、DP 未训练、`hpd=0`；OTG 5V VBUS 升压未打开；`PadDp` TPG 测试画面路径已编入 |
-| iCloud / Apple 账户 | 🚧 修复在途 | 根因已定位并修复：`IOEthernetInterface` + 802.11 介质下缺 `ifnet_set_link_quality()` → configd 的 LinkQuality 恒为 off → apsd 不连，登录走不完（参考一加平板 2 Pro v0.9.1 #190）。分档上报补丁（RSSI ≥ -75 → 100 / ≥ -82 → 50 / 否则 20）已编入内核 `WifiNet.cpp::nt01_wifi_sync_lqm()`（桌面 Wi-Fi rails 正常），**待桌面登录端到端验证**；`vmm-hide` 列表已含 `akd/apsd/identityservicesd/imagent/fairplayd` 等 iCloud 相关进程 |
+| iCloud / Apple 账户 | 🚧 兼容层已生效 | Wi-Fi LinkQuality 分档上报已编入 `WifiNet.cpp::nt01_wifi_sync_lqm()`；`akd/apsd/accountsd/amsaccountsd/appstored/appleaccountd/FeatureAccessAgent` 已通过 0008 补丁 exec 注入 `libunixnu_baa_compat.dylib`（无 SEP 时 BAA 降级、剥离 `x-apple-baa-*` 头），ADT 已补 `serial-number`/`mlb-serial-number`，trustcache 已追加 dylib CDHash；真机日志确认各进程安装 hooks，**端到端登录仍待实测**。参考 `docs/REPRODUCE.md` 步骤 11/17 |
 | 屏幕软键盘 | ❌ 不可用 | Accessibility Keyboard 弹不出，需虚拟 HID 键盘或外接键盘/拓展坞 |
 | Stage 0 双系统菜单 | ⏳ 离线产物已有 | `stage0.bin`、`nt01-stage0-test.img` 等已生成，尚未上机；注意测试镜像为旧内核且缺 ath12k 固件 |
 
-**当前启动参数要点**：`aks-screen-lock=0`（解 AKS 软锁屏，直接自动登录桌面）、`data-persist=2`（禁用 `data-reset=1`）、`root-partition=unixnu-root`、`data-partition=unixnu-data`、`wifi=3 wifi-aj=2`、`usb=2`、`adsp=2`、`cpufreq=4 thermal=1`、`gpu-metal=1 gpu-power=9`、`bluetooth=1`（仅蓝牙调试项）。
+**当前启动参数要点（v9c 基线，与 `board.toml` 一致；`configs/profiles/` 提供 desktop/bluetooth/audio 三套 overlay）**：`fb-rotate=0 fb-ignore-dst=1 fb-full-only=0 dpu=2 dpu-scanout=2`（横屏零拷贝直出）、`aks-screen-lock=0`（解 AKS 软锁屏，直接自动登录桌面）、`data-persist=2`（禁用 `data-reset=1`）、`root-partition=unixnu-root`、`data-partition=unixnu-data`、`wifi=3 wifi-aj=2`、`usb=2`、`adsp=2`、`cpufreq=4 thermal=1`、`gpu-metal=1 gpu-power=9`、`bluetooth=1 audio=2`；**不包含** `window-auto=0`（保持动态高内存窗口 14.35 GiB）。
+
+---
+
+## 从零复现（无需本地 Mac / 私有文件）
+
+- 教程：[`docs/REPRODUCE.md`](docs/REPRODUCE.md)（硬前提、20 步命令、期望输出、故障排查、Secrets 表）
+- 发布：[`v9c` Release](../../releases/tag/v9c)（`boot-t16b-next-full-v9c-ignoredst.img` + SHA-256 + 源码 tag `v9c`）
+- 云编译：`.github/workflows/build-macos.yml` —— `mode=check`（ubuntu，离线门禁）与 `mode=kernel`（macos-26，零 Secret 编内核 + 用户态工具）；`package` 零 Secret 重封镜像；`firmware`/`full` 需 `NT01_UEFI_IMG_URL`、`NT01_VENDOR_BOOT_IMG_URL`、`UNIXNU_UNIQUE_CHIP_ID`（用途与导出命令见 REPRODUCE 步骤 19）
+- 驱动源码/补丁已全部入库：`drivers/GopFramebuffer`（9c23b508）+ `patches/gopframebuffer/`（7 个 .patch）、`drivers/AppleKeyStoreState`（25b0619f）+ `patches/applekeystorestate/`（3 个 .patch）、`drivers/ArmCpu|ArmDTPlatform|DarwinBoot|ShengUfs|NativeMetal`、`kits/XnuPrelink|Sm8550Platform`、`drivers/BaaCompat`、`userland/audio-hal`、`tools/`、`firmware/nt01/`
+- 版本锁定：`configs/companion-pins.toml`（UniXNU core、uefi、sm8550、GopFramebuffer 9c23b508、AppleKeyStoreState 25b0619f）
 
 ---
 
@@ -49,6 +58,8 @@
 - **iCloud 调研**：参考一加平板 2 Pro 修复记录，定位 NT01 同样缺 Wi-Fi LinkQuality 上报；分档上报补丁已编入内核，待桌面登录端到端验证。
 - **01-01（入方向 + 内存修复）**：shim 强制 page 扫描（`scan_en=2`，手机可连平板）；`hvg_sysctl.c` 内置硬编码 `kAppleAuthVmmHide` 列表；**内存 6.47GiB→14.35GiB**（去掉 `window-auto=0`，DarwinBoot 动态高窗口 `0x880000000..0xC0000000` 全上线，41s 进桌面零回退）；扬声器 M1 引擎并入（4×AW88261 全识别、ADSP `snt=541 dn=541` 零错误、CoreAudio HAL 插件 ad-hoc 签名 + trustcache 真机 **12/12 探针通过**、ControlCenter 已设 "NT01 SmartPA Speakers" 为输出设备；出声只差 TDM BCLK 到功放，与上游同卡点）。
 - **01-01（蓝牙修复成功）**：平板 fastboot 在线后单次纯内存启动 `boot-t16b-next-btfull-vmmhide.img`（内核 `46c6039f…`），36 秒进桌面。bluetoothd 日志确认：无 "Virtual Machine, so skipping" → `HCI Transport is set to H4BC` → `UART open(/dev/cu.BLTH) took 0 milliseconds` → 完整命令支持位图 → **`Stack initialization complete`** → `Chipset changed to BCM_4355`（shim 伪造的 Broadcom ID 生效）→ `STACK_READY/StackStarted`。`system_profiler`：**`State: On`**、Address `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/GATT/SCO 全注册。shim 拦截 68 条 VSC（5 种 opcode，零标准错误）。
+- **01-01（横屏显示打通 / v9c）**：GopFramebuffer 升到 9c23b508（声明无硬件旋转、`IOMFBDisableFlip`、`FullFrameRequired=1`）；WindowServer 用 MonitorPanel `setOrientation:90` 做软件旋转，逻辑模式选 1440×900 pt @ 2880×1800 px（2x HiDPI）；旋转后提交的 swap 带 95.6% dstRect，staging 新增 `fb-ignore-dst=1` 让 DPU 直出全幅 surface（`COPYN=0`，零 CPU 拷贝），并加 `fb-full-only`（实验，默认 0）、交换遥测 `SW=acc/rej/reason D= S= G= R=`（`Nt01DisplayProbe.cpp` 缓冲 448→768）。镜像 `boot-t16b-next-full-v9c-ignoredst.img`（sha256 `641d62d3…`）已作为 `v9c` Release 发布。
+- **01-01（iCloud 兼容层 / v10a）**：AppleKeyStoreState 升到 25b0619f（3 补丁）、`acm_fastsim=1`；新增 XNU 0008 补丁把 `libunixnu_baa_compat.dylib` 注入 7 个账户相关进程；ADT 补 `serial-number`/`mlb-serial-number`；trustcache 追加 dylib CDHash。真机日志确认注入生效，端到端登录待实测。
 
 ---
 
@@ -132,8 +143,3 @@
 - [`yzddmr6/onepluspad-2pro-macos`](https://github.com/yzddmr6/onepluspad-2pro-macos) —— 一加平板 2 Pro（erhai）Stage 0 启动模式与 iCloud/LinkQuality 修复参考
 - [`UniXNU/QcaBluetooth`](https://github.com/UniXNU/QcaBluetooth) —— 高通蓝牙框架（`qbt_tty` → `/dev/cu.BLTH`，pin `f61266ce`）
 - [`ianchb/sheng-firmware`](https://github.com/ianchb/sheng-firmware) —— WCN7850 蓝牙固件公开镜像（`hmtbtfw20.tlv` / `hmtnv20.bin`，构建脚本按 sha256 锁定校验后内嵌）
-
-## 联系方式
-
-- 邮箱：**1017014456@qq.com**
-- 也可以在 GitHub Issues 留言。
