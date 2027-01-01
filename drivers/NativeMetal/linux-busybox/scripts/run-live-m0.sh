@@ -8,9 +8,9 @@
 #      for fastboot).
 #   2. Execute `fastboot boot out/boot-sheng-busybox.img`.
 #   3. Wait for USB Gadget CDC-ECM/NCM/RNDIS interface (host MAC 02:73:68:65:6e:68)
-#      and configure 10.42.74.1/24 MTU 1500 via scripts/host-usb-net.sh.
+#      and configure <HOST_IP>/24 MTU 1500 via scripts/host-usb-net.sh.
 #   4. Capture a 1080p webcam verification frame from /dev/video0 if present.
-#   5. Over frozen binary NMRP v1.0 TCP (10.42.74.2:7400) + rescue telnet (2323):
+#   5. Over frozen binary NMRP v1.0 TCP (<DEVICE_IP>:7400) + rescue telnet (2323):
 #      - HELLO (verify chip_id=0x43050a01, gmem_bytes, devfreq_cur_hz)
 #      - Fetch /run/boot-selftest.json & /run/devfreq-thermal.json
 #      - RUN_TURNIP_COMPARE --probe
@@ -32,8 +32,8 @@ if [ -z "${BOOT_IMG:-}" ]; then
         BOOT_IMG="$ROOT_DIR/out/boot-sheng-busybox.img"
     fi
 fi
-HOST_IP="${HOST_IP:-10.42.74.1/24}"
-TABLET_IP="${TABLET_IP:-10.42.74.2}"
+HOST_IP="${HOST_IP:-<HOST_IP>/24}"
+TABLET_IP="${TABLET_IP:-<DEVICE_IP>}"
 RPC_PORT="${RPC_PORT:-7400}"
 TELNET_PORT="${TELNET_PORT:-2323}"
 MTU="${MTU:-1500}"

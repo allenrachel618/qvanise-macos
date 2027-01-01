@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 # Host-side helper: configure sheng USB Gadget interface to schema/rpc_protocol.schema
-# defaults (host 10.42.74.1/24 <-> tablet 10.42.74.2:7400, MTU 1500).
+# defaults (host <HOST_IP>/24 <-> tablet <DEVICE_IP>:7400, MTU 1500).
 set -euo pipefail
 
-HOST_IP="${1:-10.42.74.1/24}"
-TABLET_IP="${2:-10.42.74.2}"
+HOST_IP="${1:-<HOST_IP>/24}"
+TABLET_IP="${2:-<DEVICE_IP>}"
 MTU="${3:-1500}"
 EXPECTED_HOST_MAC="02:73:68:65:6e:68"
 

@@ -22,7 +22,7 @@
 | 触控 | ✅ 可用 | `Nt01TouchProbe` + 内嵌 `novatek_ts_fw.bin`；`kern.nt01_touch_diag` 显示 `frames/contacts/hid` 正常增长；曾有偶发“完全点不动”，该次启动后无法复现，保留基线继续观察 |
 | GPU | ✅ 工作 | `NativeAdrenoMetal`（Adreno 750）已加载，HFI DCVS 231–720 MHz；显示已切到 DPU 零拷贝直出，不再走 CPU 拷贝/旋转路径 |
 | Wi-Fi | ✅ 真机确认可用 | 上游 `4a80fa9` 修复 + `wifi=3` + 4 个 ath12k 固件；含 SMMU/DMA 映射、`weak_import` 固件读取、WLAN MAC 合成、HUD 支持（2026-12-31 18:34 用户确认可用） |
-| 蓝牙（WCN7850） | ✅ 真机修复 | 全链路真机验证通过：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。内核态 H4 Broadcom/Apple **VSC 兼容 shim** 真机拦截 68 条 VSC（fc79/fc2e/fc4c/fc4e/ff5e，零标准错误）。`bluetoothd` VM 跳过根因用 XNU `hvg_sysctl.c` 的 `vmm-hide=bluetoothd,BlueTool,bluetoothuserd` 修复。2027-01-01 真机复验：bluetoothd 走完芯片初始化（`Stack initialization complete` → `StackStarted`），`system_profiler` **`State: On`**、Chipset BCM_4355、MAC `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。01-01 已实测配对：平板→手机（MEIZU 22）SSP 数字比较配对+ACL/GATT 连接成功、手机保存绑定。**入方向修复**：栈从不写 `Write_Scan_Enable` 的 page 位，shim 在 `0x0c1a` 上强制置位（真机 `scan_en=2`），手机/键盘现在可寻呼平板。完整修复方案见下文「蓝牙修复全解」。 |
+| 蓝牙（WCN7850） | ✅ 真机修复 | 全链路真机验证通过：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。内核态 H4 Broadcom/Apple **VSC 兼容 shim** 真机拦截 68 条 VSC（fc79/fc2e/fc4c/fc4e/ff5e，零标准错误）。`bluetoothd` VM 跳过根因用 XNU `hvg_sysctl.c` 的 `vmm-hide=bluetoothd,BlueTool,bluetoothuserd` 修复。2027-01-01 真机复验：bluetoothd 走完芯片初始化（`Stack initialization complete` → `StackStarted`），`system_profiler` **`State: On`**、Chipset BCM_4355、MAC `<REDACTED>`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。01-01 已实测配对：平板→手机（MEIZU 22）SSP 数字比较配对+ACL/GATT 连接成功、手机保存绑定。**入方向修复**：栈从不写 `Write_Scan_Enable` 的 page 位，shim 在 `0x0c1a` 上强制置位（真机 `scan_en=2`），手机/键盘现在可寻呼平板。完整修复方案见下文「蓝牙修复全解」。 |
 | 扬声器 | 🚧 已并入（出声待上游） | **M1 扬声器引擎已并入**：4×AW88261 全识别（PID 0x2113）、ADSP 音频图 `snt=541 dn=541` 零错误、CoreAudio HAL 插件 `NT01AudioHAL.driver` 12/12 探针通过、Control Center 可见 “NT01 SmartPA Speakers”；`audio=2`。出声仅剩 TDM BCLK 到功放（与上游同一待解项） |
 | CPU 调频 / 温控 | ✅ 工作 | `cpufreq=4`、`thermal=1`；实测 2265/2956/3302/3148 MHz，高负载温度约 86°C |
 | ADSP / 电池 | ✅ 工作 | `adsp=2`，与 ADSP 的 GLINK 通道已打通；电量 100%、充电电流 1496 mA 读数正常 |
@@ -57,7 +57,7 @@
 - **12-31 深夜**：下载平板原装 `bluetoothd`（37.7 MB fat，arm64e 切片）做全量反汇编，定位 `bluetoothd` 在 `StackManager` 初始化时经 `sysctlbyname("kern.hv_vmm_present")` 读到 1（ADT `/defaults/vmm-present=1`）后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 并跳过芯片初始化 → 栈永久 Unsupported/PoweredOff → 上电报 `BT_ERROR_NOT_IMPLEMENTED 'Power on failed'`。对照 caihong 的两种解法（二进制 patch `bluetoothd` 的 VM 判断；XNU `hvg_sysctl.c` 的 `vmm-hide=<procs>` 按进程名对 `kern.hv_vmm_present` 返回 0），采用后者：`vmm-hide` 列表追加 `bluetoothd,BlueTool,bluetoothuserd`，重编内核。同批确认内核态 H4 VSC shim（`PadBluetoothHciShim.inc`）已接入 TX/RX 主路径。新内核 `46c6039f…` 已编译，真机复验待设备回线。
 - **iCloud 调研**：参考一加平板 2 Pro 修复记录，定位 NT01 同样缺 Wi-Fi LinkQuality 上报；分档上报补丁已编入内核，待桌面登录端到端验证。
 - **01-01（入方向 + 内存修复）**：shim 强制 page 扫描（`scan_en=2`，手机可连平板）；`hvg_sysctl.c` 内置硬编码 `kAppleAuthVmmHide` 列表；**内存 6.47GiB→14.35GiB**（去掉 `window-auto=0`，DarwinBoot 动态高窗口 `0x880000000..0xC0000000` 全上线，41s 进桌面零回退）；扬声器 M1 引擎并入（4×AW88261 全识别、ADSP `snt=541 dn=541` 零错误、CoreAudio HAL 插件 ad-hoc 签名 + trustcache 真机 **12/12 探针通过**、ControlCenter 已设 "NT01 SmartPA Speakers" 为输出设备；出声只差 TDM BCLK 到功放，与上游同卡点）。
-- **01-01（蓝牙修复成功）**：平板 fastboot 在线后单次纯内存启动 `boot-t16b-next-btfull-vmmhide.img`（内核 `46c6039f…`），36 秒进桌面。bluetoothd 日志确认：无 "Virtual Machine, so skipping" → `HCI Transport is set to H4BC` → `UART open(/dev/cu.BLTH) took 0 milliseconds` → 完整命令支持位图 → **`Stack initialization complete`** → `Chipset changed to BCM_4355`（shim 伪造的 Broadcom ID 生效）→ `STACK_READY/StackStarted`。`system_profiler`：**`State: On`**、Address `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/GATT/SCO 全注册。shim 拦截 68 条 VSC（5 种 opcode，零标准错误）。
+- **01-01（蓝牙修复成功）**：平板 fastboot 在线后单次纯内存启动 `boot-t16b-next-btfull-vmmhide.img`（内核 `46c6039f…`），36 秒进桌面。bluetoothd 日志确认：无 "Virtual Machine, so skipping" → `HCI Transport is set to H4BC` → `UART open(/dev/cu.BLTH) took 0 milliseconds` → 完整命令支持位图 → **`Stack initialization complete`** → `Chipset changed to BCM_4355`（shim 伪造的 Broadcom ID 生效）→ `STACK_READY/StackStarted`。`system_profiler`：**`State: On`**、Address `<REDACTED>`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/GATT/SCO 全注册。shim 拦截 68 条 VSC（5 种 opcode，零标准错误）。
 - **01-01（横屏显示打通 / v9c）**：GopFramebuffer 升到 9c23b508（声明无硬件旋转、`IOMFBDisableFlip`、`FullFrameRequired=1`）；WindowServer 用 MonitorPanel `setOrientation:90` 做软件旋转，逻辑模式选 1440×900 pt @ 2880×1800 px（2x HiDPI）；旋转后提交的 swap 带 95.6% dstRect，staging 新增 `fb-ignore-dst=1` 让 DPU 直出全幅 surface（`COPYN=0`，零 CPU 拷贝），并加 `fb-full-only`（实验，默认 0）、交换遥测 `SW=acc/rej/reason D= S= G= R=`（`Nt01DisplayProbe.cpp` 缓冲 448→768）。镜像 `boot-t16b-next-full-v9c-ignoredst.img`（sha256 `641d62d3…`）已作为 `v9c` Release 发布。
 - **01-01（iCloud 兼容层 / v10a）**：AppleKeyStoreState 升到 25b0619f（3 补丁）、`acm_fastsim=1`；新增 XNU 0008 补丁把 `libunixnu_baa_compat.dylib` 注入 7 个账户相关进程；ADT 补 `serial-number`/`mlb-serial-number`；trustcache 追加 dylib CDHash。真机日志确认注入生效，端到端登录待实测。
 
@@ -86,7 +86,7 @@
 - **入方向（手机连平板）**：栈从不写 `Write_Scan_Enable`（0x0c1a）的 page 位（只写 0x01/0x00），`BTPageScanDisabled` 偏好等入口均无效——设备被当作 iPad 类"不可被连接"。**修法**：shim 在 `0x0c1a` 处理点强制 `params[0] |= 0x02`（inquiry 位仍由栈自控），真机 `scan_en=2` 实锤，手机从此可寻呼平板。
 
 ### 修复结果（2027-01-01 真机）
-- `system_profiler`：`State: On`、Chipset `BCM_4355`、Address `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。
+- `system_profiler`：`State: On`、Chipset `BCM_4355`、Address `<REDACTED>`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。
 - 平板→手机：SSP 数字比较 + ACL/GATT 连接成功、手机保存绑定；手机→平板：page 扫描已开、可被寻呼。
 - 已知残留：设置页蓝牙开关无法关闭（电源 XPC 未达 daemon，低优先级）；一条 Apple VSC 返回 status 701（shim 已回错误码，bluetoothd 容忍）。
 
@@ -143,3 +143,10 @@
 - [`yzddmr6/onepluspad-2pro-macos`](https://github.com/yzddmr6/onepluspad-2pro-macos) —— 一加平板 2 Pro（erhai）Stage 0 启动模式与 iCloud/LinkQuality 修复参考
 - [`UniXNU/QcaBluetooth`](https://github.com/UniXNU/QcaBluetooth) —— 高通蓝牙框架（`qbt_tty` → `/dev/cu.BLTH`，pin `f61266ce`）
 - [`ianchb/sheng-firmware`](https://github.com/ianchb/sheng-firmware) —— WCN7850 蓝牙固件公开镜像（`hmtbtfw20.tlv` / `hmtnv20.bin`，构建脚本按 sha256 锁定校验后内嵌）
+
+---
+
+## 安全、隐私与联系方式
+
+- 个人信息与内网信息处理规范、历史说明：见 [`SECURITY.md`](SECURITY.md)。
+- 联系方式（唯一公开邮箱）：`1017014456@qq.com`。

@@ -18,7 +18,7 @@ import time
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 AIR_DIR = os.path.join(REPO_ROOT, "cpp", "air-to-nir")
-DEFAULT_MANIFEST = "/home/rinnrei/Project/23-Temp/Archive/sheng-gpu-golden-capture/02_shaders/static_metallibs/manifest.json"
+DEFAULT_MANIFEST = "$HOME/Project/23-Temp/Archive/sheng-gpu-golden-capture/02_shaders/static_metallibs/manifest.json"
 
 
 def find_mesa_host(mesa_src, mesa_build):

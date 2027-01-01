@@ -51,7 +51,7 @@ log "Kernel: $(uname -r) $(uname -m)"
 
 USB_MODE="$(cmdline_param sheng.usb_mode ecm)"
 USB_MTU="$(cmdline_param sheng.mtu 1500)"
-USB_IP="$(cmdline_param sheng.ip 10.42.74.2/24)"
+USB_IP="$(cmdline_param sheng.ip '<DEVICE_IP>/24')"
 RPC_PORT="$(cmdline_param sheng.rpc_port 7400)"
 TABLET_IP="${USB_IP%/*}"
 

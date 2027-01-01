@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import types
@@ -229,24 +230,18 @@ def check_pins_and_workflow():
 
 
 def check_public_hygiene():
-    bad_patterns = [
-        (re.escape('10.' + '36.109.') + r'\d+', 'private LAN IP'),
-        (re.escape('/Users/' + 'chu' + 'zu'), 'author macOS path'),
-        (re.escape('C:\\Users\\' + '101' + '70'), 'author Windows path'),
-        (re.escape('101701445' + '6@qq.com'), 'author e-mail'),
-    ]
-    files = [REPO / 'docs/REPRODUCE.md', REPO / '.github/workflows/build-macos.yml']
-    files += [p for p in (REPO / 'tools').rglob('*.py')]
-    files += [p for p in (REPO / 'scripts').glob('*.py')]
-    hits = []
-    for f in files:
-        if not f.is_file():
-            continue
-        text = f.read_text(encoding='utf-8', errors='replace')
-        for pat, label in bad_patterns:
-            if re.search(pat, text):
-                hits.append(f'{f.relative_to(REPO)}: {label}')
-    ok(not hits, "no internal IP / author username / local path / e-mail in new public files" + (f" ({hits[:4]})" if hits else ""))
+    script = REPO / "scripts" / "check-privacy.sh"
+    ok(script.is_file(), "scripts/check-privacy.sh exists")
+    if script.is_file():
+        r = subprocess.run(["bash", str(script)], cwd=str(REPO), capture_output=True, text=True)
+        ok(r.returncode == 0, "scripts/check-privacy.sh passes (0 personal/internal-info findings)")
+        if r.returncode != 0:
+            print((r.stdout or "")[-2000:])
+            print((r.stderr or "")[-1000:])
+    ok((REPO / "SECURITY.md").is_file(), "SECURITY.md exists")
+    agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+    ok("scripts/check-privacy.sh" in agents, "AGENTS.md requires scripts/check-privacy.sh")
+    ok((REPO / ".github" / "pull_request_template.md").is_file(), "PR template exists")
 
 
 def main() -> int:

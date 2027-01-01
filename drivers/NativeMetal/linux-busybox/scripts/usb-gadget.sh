@@ -3,10 +3,10 @@
 # Configure USB Gadget via configfs (Contract 5 + schema/rpc_protocol.schema):
 #   Primary: CDC-ECM / CDC-NCM, fallback: RNDIS
 #   Rescue:  CDC-ACM serial (/dev/ttyGS0) in same composite configuration
-# Args: <preferred_mode: ecm|ncm|rndis> <cidr_ip: 10.42.74.2/24> <mtu: 1500>
+# Args: <preferred_mode: ecm|ncm|rndis> <cidr_ip: <DEVICE_IP>/24> <mtu: 1500>
 
 PREF_MODE="${1:-ecm}"
-IP_CIDR="${2:-10.42.74.2/24}"
+IP_CIDR="${2:-<DEVICE_IP>/24}"
 MTU="${3:-1500}"
 
 G="/sys/kernel/config/usb_gadget/sheng_lab"

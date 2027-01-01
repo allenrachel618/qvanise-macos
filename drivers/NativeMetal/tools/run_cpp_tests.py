@@ -8,8 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-GOLDEN_CFFDUMP = Path("/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump")
-GOLDEN_IR3_DIR = Path("/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/04_turnip_pm4_ir3/ir3")
+GOLDEN_CFFDUMP = Path("$HOME/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump")
+GOLDEN_IR3_DIR = Path("$HOME/Project/23-Temp/sheng-gpu-golden-capture/04_turnip_pm4_ir3/ir3")
 
 
 def run_compiler_shim_tests(repo_root: Path) -> None:

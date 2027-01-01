@@ -21,7 +21,7 @@ def main():
     root = Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache-dir", type=Path, required=True, help="linux-busybox-cache containing kernel/boot_sheng_singleboot.img and kShimC4sheng/")
-    ap.add_argument("--abl-compat", type=Path, default=Path("/home/rinnrei/Project/23-Temp/boot-abl-compat.img"))
+    ap.add_argument("--abl-compat", type=Path, default=Path("$HOME/Project/23-Temp/boot-abl-compat.img"))
     ap.add_argument("--initramfs", type=Path, default=root / "out/initramfs.cpio.gz")
     ap.add_argument("--output", type=Path, default=root / "out/boot-sheng-kshim-v0.img")
     ap.add_argument("--timeout-ms", type=int, default=1000)

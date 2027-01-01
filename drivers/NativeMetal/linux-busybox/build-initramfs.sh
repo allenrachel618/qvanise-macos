@@ -18,11 +18,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE_DIR="${CACHE_DIR:-$SCRIPT_DIR/cache}"
 OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/out}"
 WORK_DIR="${WORK_DIR:-$SCRIPT_DIR/work}"
-CLANG_BIN="${CLANG_BIN:-/home/rinnrei/Project/23-Temp/toolchains/clang-r614150/bin/clang}"
+CLANG_BIN="${CLANG_BIN:-$HOME/Project/23-Temp/toolchains/clang-r614150/bin/clang}"
 EXTERNAL_PM4_RUNNER="${EXTERNAL_PM4_RUNNER:-}"
 USB_MODE="${USB_MODE:-ecm}"
 USB_SPEED="${USB_SPEED:-high-speed}"
-TABLET_IP_CIDR="${TABLET_IP_CIDR:-10.42.74.2/24}"
+TABLET_IP_CIDR="${TABLET_IP_CIDR:-<DEVICE_IP>/24}"
 RPC_PORT="${RPC_PORT:-7400}"
 
 while [ $# -gt 0 ]; do

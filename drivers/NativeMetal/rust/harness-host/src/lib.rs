@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn tier1_verifies_real_7_golden_raw_files_and_marks_tile_probe_unsupported() {
         let golden_dir = Path::new(
-            "/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/03_metal_traces/golden_pixels",
+            "$HOME/Project/23-Temp/sheng-gpu-golden-capture/03_metal_traces/golden_pixels",
         );
         if !golden_dir.is_dir() {
             return;
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn tier3_streams_metal_trace_honestly() {
         let trace = Path::new(
-            "/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/03_metal_traces/metal_trace.jsonl",
+            "$HOME/Project/23-Temp/sheng-gpu-golden-capture/03_metal_traces/metal_trace.jsonl",
         );
         if !trace.is_file() {
             return;

@@ -1,7 +1,7 @@
 {
   "schema": "nativemetal-rd-manifest/v1",
   "contract_7_policy": "Honest 4-boolean classification: rd_decode_pass != shader_binding_complete != resource_binding_complete != pixel_replay_available; missing/truncated/external BOs are never promoted to true.",
-  "capture_root": "/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture",
+  "capture_root": "$HOME/Project/23-Temp/sheng-gpu-golden-capture",
   "expected_chip_id": "0x43050a01",
   "summary": {
     "rd_total": 170,

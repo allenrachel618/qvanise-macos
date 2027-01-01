@@ -22,7 +22,7 @@ Windows、Linux、macOS 命令等价。
 | 账号 | 一个 GitHub 账号（用于在 fork 中运行 Actions；公开仓库 macOS runner 不需要付费额度） |
 | 网络 | 能访问 `github.com`、Apple IPSW CDN（`updates.cdn-apple.com`）与 Homebrew（执行在 Actions runner 上） |
 
-> 不需要：本地 Mac、Xcode、作者私有 `private/` 目录、任何 Secrets（`check` 与 `kernel` 模式）。
+> 不需要：本地 Mac、Xcode、本地私有工作区（未公开）、任何 Secrets（`check` 与 `kernel` 模式）。
 > 只有 `firmware` / `full` 模式需要你自己的原厂镜像 URL（见步骤 19）。
 
 ---
@@ -198,7 +198,8 @@ base = "boot-t16b-next-full-v9c-ignoredst.img"
 open("adt.bin", "wb").write(P.read_from_image(base, "EFI/UniXNU/Payloads/kernel.macho.adt"))
 open("trustcache.bin", "wb").write(P.read_from_image(base, "EFI/UniXNU/Payloads/kernel.macho.trustcache"))
 PY
-python3 tools/adt_add_identity.py adt.bin adt-v10a.bin G23XJ67G5Q HGJMG4QYDFVN0Q9P6
+python3 tools/adt_add_identity.py adt.bin adt-v10a.bin <SERIAL> <MLB>
+# <SERIAL>/<MLB> 由你自己的设备 ECID 派生（切勿使用他人设备的值）
 # CDHash 来自 codesign -dvvv out/userland/libunixnu_baa_compat.dylib 的 CDHash=
 python3 tools/trustcache_append_module.py trustcache.bin trustcache-v10a.bin <CDHASH_HEX40>
 python3 tools/local_avb_pack.py --base boot-t16b-next-full-v9c-ignoredst.img \
@@ -216,8 +217,8 @@ trustcache 追加要求源文件是 Apple module-list 容器（v9c 的 `kernel.m
 ```bash
 python3 tools/single_ram_boot.py --image boot-nt01-repro.img
 ```
-约 40 秒进桌面后，在平板的“终端”或通过 Wi-Fi SSH（用户名 `unixnu`，密码是你安装 Data 时设置的，
-见 `docs/FLASHING.md`；`ssh unixnu@<平板IP>`）执行：
+约 40 秒进桌面后，在平板的“终端”或通过 Wi-Fi SSH（用户名 `<USER>`，密码是你安装 Data 时设置的，
+见 `docs/FLASHING.md`；`ssh <USER>@<DEVICE_IP>`）执行：
 ```bash
 sysctl kern.nt01_dpu_diag kern.nt01_perf_diag kern.nt01_touch_diag kern.nt01_bt_diag
 ```
@@ -237,9 +238,9 @@ kern.nt01_perf_diag: ... MA=44 FL=0us CP=0us KB=0 FMT=0 XFER=0 COPYN=0 ... SW=..
 v9c 默认面板保持 1800×2880 原生时序 + WindowServer 软件旋转 90°。若桌面仍是竖屏或字体过小：
 ```bash
 # 把 Actions artifact 的 out/userland/nt01-rot 传到平板（或直接下载 Release v9c 附件 nt01-rot）
-scp out/userland/nt01-rot unixnu@<平板IP>:/tmp/nt01-rot
-ssh unixnu@<平板IP> 'chmod +x /tmp/nt01-rot && /tmp/nt01-rot status && /tmp/nt01-rot rotate 90'
-ssh unixnu@<平板IP> '/tmp/nt01-rot setmode 1440 900 2880 1800 permanent && /tmp/nt01-rot status'
+scp out/userland/nt01-rot <USER>@<DEVICE_IP>:/tmp/nt01-rot
+ssh <USER>@<DEVICE_IP> 'chmod +x /tmp/nt01-rot && /tmp/nt01-rot status && /tmp/nt01-rot rotate 90'
+ssh <USER>@<DEVICE_IP> '/tmp/nt01-rot setmode 1440 900 2880 1800 permanent && /tmp/nt01-rot status'
 ```
 **期望输出**：
 ```
@@ -293,9 +294,9 @@ bash tools/build-userland.sh out/userland
 ```bash
 sudo mkdir -p /Library/Audio/Plug-Ins/HAL
 sudo cp -R NT01AudioHAL.driver /Library/Audio/Plug-Ins/HAL/
-sudo cp AudioHALProbe /Users/Shared/AudioHALProbe
+sudo cp AudioHALProbe /tmp/AudioHALProbe
 sudo launchctl kickstart -k system/com.apple.audio.coreaudiod || sudo killall coreaudiod
-/Users/Shared/AudioHALProbe
+/tmp/AudioHALProbe
 sysctl kern.nt01_audio_diag
 ```
 **期望输出**：`AudioHALProbe` **12/12** 通过；`kern.nt01_audio_diag` 显示 4 颗 AW88261
@@ -332,7 +333,7 @@ python tools\local_avb_pack.py --base boot-t16b-next-full-v9c-ignoredst.img --ke
 python tools\single_ram_boot.py --image boot-nt01-repro.img --tools-dir C:\platform-tools
 
 # 抓日志（平板已启动 macOS 且 Wi-Fi 可达，OpenSSH 为 Windows 内置）
-ssh unixnu@<平板IP> "sysctl kern.nt01_dpu_diag kern.nt01_perf_diag kern.nt01_touch_diag"
+ssh <USER>@<DEVICE_IP> "sysctl kern.nt01_dpu_diag kern.nt01_perf_diag kern.nt01_touch_diag"
 ```
 Mac 等价命令：把 `python` 换成 `python3`、`\` 换成 `/`，其余相同；
 如果要用 Mac 自带的 `openssl` 做 AVB 签名，脚本会自动探测（无 `cryptography` 模块时）。
@@ -373,7 +374,7 @@ Mac 等价命令：把 `python` 换成 `python3`、`\` 换成 `/`，其余相同
 | 零拷贝 | `sysctl kern.nt01_perf_diag` | `COPYN=0 XFER=0`，`SW=.../0/0 D=1800x2880` |
 | 横屏 | `/tmp/nt01-rot status` | `rot=90 bounds=1440x900 ... backing=2.00` |
 | 触摸 | `sysctl kern.nt01_touch_diag` | 触摸时 `frames/contacts/hid` 增长 |
-| 音频 | `/Users/Shared/AudioHALProbe` | 12/12，`kern.nt01_audio_diag` `snt=541 dn=541` |
+| 音频 | `/tmp/AudioHALProbe` | 12/12，`kern.nt01_audio_diag` `snt=541 dn=541` |
 | 蓝牙 | `sysctl kern.nt01_bt_diag` | `state=2 segments=991 acks=39 opens=1` |
 
 常见故障：

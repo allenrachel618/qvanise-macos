@@ -7,9 +7,9 @@ and platform-tools (adb + fastboot) on PATH or passed with --tools-dir.
 
 Examples:
   python3 tools/single_ram_boot.py --image boot-t16b-next-full-v9c-ignoredst.img
-  python3 tools/single_ram_boot.py --image boot-v10a.img --serial PDNT010000019924
+  python3 tools/single_ram_boot.py --image boot-v10a.img --serial <REDACTED>
   python3 tools/single_ram_boot.py --image boot-v10a.img --reboot-from macos \
-      --ssh-host 192.0.2.10 --ssh-user unixnu --ssh-password-env NT01_SSH_PASSWORD
+      --ssh-host <DEVICE_IP> --ssh-user <USER> --ssh-password-env NT01_SSH_PASSWORD
 """
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def main() -> int:
     ap.add_argument("--reboot-from", choices=["none", "auto", "adb", "macos"], default="auto",
                     help="how to get into bootloader if not already in fastboot (default: auto = adb if visible)")
     ap.add_argument("--ssh-host", default=None, help="macOS desktop IP/host for --reboot-from macos")
-    ap.add_argument("--ssh-user", default="unixnu")
+    ap.add_argument("--ssh-user", default="<USER>", help="macOS account on the tablet (set your own)")
     ap.add_argument("--ssh-port", type=int, default=22)
     ap.add_argument("--ssh-password-env", default="NT01_SSH_PASSWORD")
     ap.add_argument("--reboot-timeout", type=float, default=120.0)

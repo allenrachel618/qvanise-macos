@@ -8,9 +8,9 @@ import sys
 
 SSH_BASE = [
     "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-    "-i", "/home/rinnrei/.ssh/unixnu-build-vm", "-p", "2226",
-    "-o", "UserKnownHostsFile=/mnt/Data/img/WorkSpaces-macOS/gpu/access/known_hosts",
-    "rinnrei@127.0.0.1",
+    "-i", "$HOME/.ssh/unixnu-build-vm", "-p", "<SSH_PORT>",
+    "-o", "UserKnownHostsFile=$HOME/.ssh/known_hosts",
+    "<USER>@127.0.0.1",
 ]
 AIR_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 

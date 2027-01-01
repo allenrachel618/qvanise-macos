@@ -10,7 +10,7 @@ import tempfile
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 AIR_DIR = os.path.join(REPO_ROOT, "cpp", "air-to-nir")
-GOLDEN_DIR = "/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture"
+GOLDEN_DIR = "$HOME/Project/23-Temp/sheng-gpu-golden-capture"
 IR3_DISASM = os.path.join(GOLDEN_DIR, "tools", "ir3-disasm")
 
 

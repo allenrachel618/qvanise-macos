@@ -44,6 +44,9 @@ jobs:
       - name: Check out device repository
         uses: actions/checkout@v4
 
+      - name: Privacy gate (scripts/check-privacy.sh)
+        run: bash scripts/check-privacy.sh
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

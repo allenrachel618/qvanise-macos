@@ -136,7 +136,7 @@
       "cargo": "1.99.1",
       "g++": "15.2.0 (ASan + UBSan verified)",
       "aarch64_cross_gcc": "15.2.0",
-      "android_llvm": "/home/rinnrei/Project/23-Temp/toolchains/clang-r614150 (clang 23)",
+      "android_llvm": "$HOME/Project/23-Temp/toolchains/clang-r614150 (clang 23)",
       "meson": "1.10.1",
       "ninja": "1.13.2",
       "python3": "3.14.4"

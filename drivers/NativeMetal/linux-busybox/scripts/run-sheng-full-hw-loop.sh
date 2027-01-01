@@ -8,7 +8,7 @@
 #   Stage A (Linux BusyBox + drm/msm + Adreno 740):
 #     1. Detect `sheng` (29d9c0be) in Fastboot or ADB/Recovery -> enter Fastboot.
 #     2. RAM-only `fastboot boot out/boot-sheng-kshim-v0.img` via `run-live-m0.sh`:
-#        - brings up non-root USB CDC-ECM Ethernet (10.42.74.1/24 <-> 10.42.74.2)
+#        - brings up non-root USB CDC-ECM Ethernet (<HOST_IP>/24 <-> <DEVICE_IP>)
 #        - captures 1080p MJPEG `/dev/video0` webcam verification frames
 #        - runs NMRP v1.0 HELLO, QUERY_COUNTERS, Turnip --probe, --bench-0a, --bench-0b
 #        - pulls `/run/boot-selftest.json`, `/run/devfreq-thermal.json`, `dmesg`,
@@ -46,7 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$ROOT_DIR/.." && pwd)"
 
-SCRATCH_DEFAULT_DIR="/home/rinnrei/.gemini/antigravity/brain/b47aa505-fb5c-45f8-9b95-b769d049bedd/scratch"
+SCRATCH_DEFAULT_DIR="$HOME/.gemini/antigravity/brain/b47aa505-fb5c-45f8-9b95-b769d049bedd/scratch"
 DEFAULT_CAMERA_BY_ID="/dev/v4l/by-id/usb-SunplusIT_Inc_HP_5MP_Camera_01.00.00-video-index0"
 
 SERIAL="${SHENG_SERIAL:-29d9c0be}"
@@ -54,9 +54,9 @@ STAGE="all"
 LINUX_IMG="${LINUX_IMG:-$ROOT_DIR/out/boot-sheng-kshim-v0.img}"
 GPU_DEBUG_IMG="${GPU_DEBUG_IMG:-}"
 NM_HARNESS="${NM_HARNESS:-}"
-CAPTURE_PAD="${CAPTURE_PAD:-/home/rinnrei/Project/uwuAP-temp/bot-debug/capture-pad.py}"
-READ_SHENG_LOG="${READ_SHENG_LOG:-/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/read-sheng-log.py}"
-CFFDUMP="${CFFDUMP:-/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump}"
+CAPTURE_PAD="${CAPTURE_PAD:-$HOME/Project/uwuAP-temp/bot-debug/capture-pad.py}"
+READ_SHENG_LOG="${READ_SHENG_LOG:-$HOME/Project/23-Temp/sheng-gpu-golden-capture/tools/read-sheng-log.py}"
+CFFDUMP="${CFFDUMP:-$HOME/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump}"
 if [ -n "${WEBCAM_DEV:-}" ]; then
     CAMERA_DEV="$WEBCAM_DEV"
 elif [ -e "$DEFAULT_CAMERA_BY_ID" ]; then
@@ -65,8 +65,8 @@ else
     CAMERA_DEV="/dev/video0"
 fi
 
-HOST_IP="${HOST_IP:-10.42.74.1/24}"
-TABLET_IP="${TABLET_IP:-10.42.74.2}"
+HOST_IP="${HOST_IP:-<HOST_IP>/24}"
+TABLET_IP="${TABLET_IP:-<DEVICE_IP>}"
 RPC_PORT="${RPC_PORT:-7400}"
 RESCUE_PORT="${RESCUE_PORT:-2323}"
 MTU="${MTU:-1500}"
@@ -352,7 +352,7 @@ ensure_fastboot() {
     return 0
 }
 
-# Run a command over BusyBox `nc -lk -s 10.42.74.2 -p 2323 -e /bin/sh` and return stdout.
+# Run a command over BusyBox `nc -lk -s <DEVICE_IP> -p 2323 -e /bin/sh` and return stdout.
 rescue_exec() {
     local cmd="$1"
     local timeout_sec="${2:-15}"
@@ -1347,7 +1347,7 @@ Planned Steps:
   [Stage A]
     1. ensure_fastboot ($SERIAL via fastboot or adb reboot bootloader; timeout=${WAIT_SECONDS}s)
     2. run-live-m0.sh --boot-img "$LINUX_IMG" --out-dir "$REPORT_DIR/stageA/m0" --report-dir "$REPORT_DIR/stageA/m0_reports"
-       (USB CDC-ECM 10.42.74.1/24 <-> 10.42.74.2, webcam frame, HELLO, Turnip --probe/--bench-0a/--bench-0b)
+       (USB CDC-ECM <HOST_IP>/24 <-> <DEVICE_IP>, webcam frame, HELLO, Turnip --probe/--bench-0a/--bench-0b)
     3. Pull Linux diag bundle over ${TABLET_IP}:${RESCUE_PORT} (dmesg, devices_deferred, boot-selftest.json, devfreq-thermal.json)
     4. nm-harness --rpc-hello ${TABLET_IP}:${RPC_PORT} -> $REPORT_DIR/stageA/nm_harness_rpc_hello.json
     5. Phase 2/3 drm/msm A740 PM4 HW probe (BO + CP_MEM_WRITE + CP_MEM_TO_MEM + 2x CP_ALWAYS_ON_COUNTER)

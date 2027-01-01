@@ -3,9 +3,9 @@
 Minimal BusyBox initramfs + mainline Linux 7.3.4 (`ianchb/sm8550-mainline`) `fastboot boot` image for Xiaomi Pad 6S Pro (`sheng`, `chip_id = 0x43050a01`), implementing Blueprint **Contracts 5 & 6** and speaking the frozen `schema/rpc_protocol.schema` (ABI v1.0).
 
 ## Transport & Protocol Alignment (`schema/rpc_protocol.schema`)
-- **Primary USB Gadget**: `CDC-ECM` (with `CDC-NCM` and `RNDIS` fallback chain via `configfs`), static IP **`10.42.74.2/24`** (host **`10.42.74.1/24`**), MTU `1500`.
+- **Primary USB Gadget**: `CDC-ECM` (with `CDC-NCM` and `RNDIS` fallback chain via `configfs`), static IP **`<DEVICE_IP>/24`** (host **`<HOST_IP>/24`**), MTU `1500`.
 - **Rescue Channels**: `CDC-ACM` USB serial console (`/dev/ttyGS0` <-> host `/dev/ttyACM0`) in the same composite gadget, plus framebuffer console on `/dev/tty0`.
-- **Binary RPC Server**: `/bin/pm4-runner` listens on **`10.42.74.2:7400`** (`NM_RPC_DEFAULT_TCP_PORT`), speaking `NmRpcFrameHeader` (32 B, magic `0x4e4d5250`, v1, IEEE CRC32), enforcing Contract 5 quotas, disconnect BO cleanup, and fault/hang `poisoned` isolation (`CAPTURE_DEV_COREDUMP` persisted before GPU context reset & `address_space_generation` increment).
+- **Binary RPC Server**: `/bin/pm4-runner` listens on **`<DEVICE_IP>:7400`** (`NM_RPC_DEFAULT_TCP_PORT`), speaking `NmRpcFrameHeader` (32 B, magic `0x4e4d5250`, v1, IEEE CRC32), enforcing Contract 5 quotas, disconnect BO cleanup, and fault/hang `poisoned` isolation (`CAPTURE_DEV_COREDUMP` persisted before GPU context reset & `address_space_generation` increment).
 
 ## Key Hardware & Isolation Guarantees
 - **Mainline Kernel (`7.3.4-sm8550`)**: All required subsystems built-in (`=y`): `DRM_MSM`, `DRM_MSM_GPU_STATE`, `SM_GPUCC_8550`, `ARM_SMMU`, `PM_DEVFREQ`, `DEVFREQ_GOV_USERSPACE`, `DEV_COREDUMP`, `DEBUG_FS`, `QCOM_SCM`, `QCOM_MDT_LOADER`, `USB_GADGET`, `USB_DWC3_QCOM`, `USB_CONFIGFS_{ECM,NCM,RNDIS,ACM}`, `DRM_PANEL_NOVATEK_NT36532E`, `FRAMEBUFFER_CONSOLE`.
@@ -29,6 +29,6 @@ Minimal BusyBox initramfs + mainline Linux 7.3.4 (`ianchb/sm8550-mainline`) `fas
 # Non-destructive RAM boot on sheng in Fastboot
 fastboot -s 29d9c0be boot out/boot-sheng-busybox.img
 
-# Bring up host USB Ethernet interface (10.42.74.1/24 -> 10.42.74.2)
+# Bring up host USB Ethernet interface (<HOST_IP>/24 -> <DEVICE_IP>)
 ./scripts/host-usb-net.sh
 ```

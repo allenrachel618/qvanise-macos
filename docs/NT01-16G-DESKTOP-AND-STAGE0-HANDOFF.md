@@ -10,7 +10,7 @@
   - Data 持久卷标签为 **`unixnu-data`**：内核参数配 `root-partition=unixnu-root data-partition=unixnu-data data-persist=2`。
   - 默认 `kernel_args` **不得包含 `data-reset=1`**（只在 `[payload.install]` `confirm_args` 首次初始化时携带）。每次带 `data-reset=1` 重启都会把 Data 清回种子初始状态。
 - **无键盘进入桌面的关键参数：`aks-screen-lock=0`**：
-  - 种子本身已用 `make-macos-data-seed.py --auto-login` 写入 `autoLoginUser=unixnu` 和 `/etc/kcpassword`（默认密码 `password`）。
+  - 种子本身已用 `make-macos-data-seed.py --auto-login` 写入 `autoLoginUser=<USER>` 和 `/etc/kcpassword`（默认密码 `<PASSWORD>`）。
   - 但无物理键盘时 macOS AKS 会触发软锁屏（`autoLoginUserScreenLocked`）弹出密码界面，且平板无 iOS 式自动弹出软键盘。
   - 在默认项加 `aks-screen-lock=0` 后，真机 15:45 实测跳过软锁屏直接自动登录进入桌面，**触摸正常可用**（触摸本来就好，之前只是被锁屏挡住）。镜像 FAT 中 `gpuaddon` 还放入了开机自启脚本把系统语言设为简体中文（`zh-Hans-CN`），中文桌面已实机生效。
 - **设备树与启动参数组合说明**：
@@ -69,8 +69,8 @@
    - 已核实：大小 `100,663,296` B（`0x6000000`），`ANDROID!` v4，`kernel_size=35,564,032`（内核开头有 `MZ`/`ARMd` 头），末尾有 `AVBf` 且指向 `AVB0`，AVB `partition_size` 字段 = `0x6000000`。
    - 我们后续从没刷过 `boot_a`，这份就是当前 HyperOS 的原厂 `boot_a`。若平板在安卓 ADB 模式，可只读执行 `adb shell su -c 'sha256sum /dev/block/by-name/boot_a'` 与本地备份前 96 MiB 的 sha256 对比确认一致后再用。
 5. **本地重封/改 FAT 参数工具（WSL 运行）**：
-   - 解析/读写 FAT32 与 UNXN：`<LOCAL_WORKSPACE>\macos-qvanise\private\local_avb_repack.py`（`Fat32` 类支持 `read_file`/`write_file`，自动处理簇链扩缩和 FAT 镜像同步）
-   - 增量重封参考脚本（可直接改来用）：同目录 `_build_perf_zh.py` / `_build_wifi3.py`（基于现有 AVB 镜像解码 FAT、改 `unixnu.toml` 或 `gpuaddon`、只重压变化的 1 MiB 块再 AVB 签名，约 10~20 秒出包）。
+   - 解析/读写 FAT32 与 UNXN：`<LOCAL_WORKSPACE>\macos-qvanise\tools\local_avb_repack.py`（`Fat32` 类支持 `read_file`/`write_file`，自动处理簇链扩缩和 FAT 镜像同步）
+   - 增量重封参考脚本：`tools/local_avb_pack.py`（基于现有 AVB 镜像解码 FAT、改 `unixnu.toml` 或 `gpuaddon`、只重压变化的 1 MiB 块再 AVB 签名，约 10~20 秒出包；本地私有封装脚本未公开）。
    - 签名器：`L.SIGN_PY`（指向 `sign-nt01-boot-avb.py`），WSL 用 openssl 后端即可。
 
 ---
@@ -125,11 +125,11 @@
 - `[boot]` 下 `default = "xnu"`、`timeout = 15`（注意 UniXNU 菜单 `timeout=0` 表示“不等待立即启动默认项”，所以**想要停在菜单等人按键就选 `timeout = 15` 或更长**，15 秒倒计时内音量+/-选择、电源键确认；用户也可直接按回车/电源键立刻进默认项）。
 - 保留默认 `xnu` 项现有的已验证参数（含 `aks-screen-lock=0`、`data-persist=2`、`data-persist` 后**绝对不要再加 `data-reset`**、`cpufreq=4 thermal=1`、以及现有的 `adsp=2` 等）。
 - `boot-t16b-wifi3.img` 里默认已是 `wifi=3`（会尝试真正拉起 Ath12k Wi-Fi 驱动；作者在源码里标了 `wifi=3` 尚未硬件验证）。若想优先稳妥可把默认 `xnu` 项的 `wifi=3` 换回 `wifi=2`，另加一个非默认 `xnu` 菜单项测试 `wifi=3`；由你判断，但主默认项务必保证能稳进桌面。
-- 用 `_build_perf_zh.py` 这类本地增量重封脚本生成 `nt01-menu-base.img`（自校验 `tomllib.loads` 通过、文件大小仍为 `100,663,296` B、FAT 里的 `kernel.macho` sha256 与底包完全一致）。
+- 用 `tools/local_avb_pack.py` 这类增量重封工具生成 `nt01-menu-base.img`（自校验 `tomllib.loads` 通过、文件大小仍为 `100,663,296` B、FAT 里的 `kernel.macho` sha256 与底包完全一致）。
 
 ### 3.2 编译 Stage 0 二进制 `stage0.bin`（建议上 Mac mini，几分钟搞定）
-- Mac mini 连接方式（**必须在 Windows 下用 `ssh.exe`**，WSL 里连不通 `<remote-ip>`）：
-  - `C:\Windows\System32\OpenSSH\ssh.exe -i <LOCAL_WORKSPACE>\macos-qvanise\private\sshtmp\id_ed25519_macmini -o StrictHostKeyChecking=no <user>@<remote-ip> '<命令>'`
+- Mac mini 连接方式（**必须在 Windows 下用 `ssh.exe`**，WSL 里连不通 `<DEVICE_IP>`）：
+  - `C:\Windows\System32\OpenSSH\ssh.exe -i %USERPROFILE%\.ssh\<KEY> -o StrictHostKeyChecking=no <USER>@<DEVICE_IP> '<命令>'`
   - Mac 租期到 **2027-01-01 15:00 GMT+8**，抓紧先把 Stage 0 编好并把 `stage0.bin` 拉回 Windows/WSL 本地。Mac 远端 Python 3.13 路径：`~/.qvanise-bin/python3`。
 - 在 Mac 上 `git clone --depth 1 https://github.com/yzddmr6/onepluspad-2pro-macos.git` 后，进入 `boot/stage0` 目录用 `Makefile` 编译：
   - 使用 `Makefile` 默认 clang 分支：`make OUT=/tmp/nt01-s0 CC=clang OBJCOPY=<llvm-objcopy路径> OBJDUMP=<llvm-objdump路径> TARGET_FLAGS="--target=aarch64-none-elf"`（llvm-objcopy/objdump 在 `/opt/homebrew/opt/llvm/bin/` 下，可先 `ls` 确认；`Makefile` 自带“零重定位、只有 `.text` 段、不用 FP/SIMD 寄存器”自检，编译不过说明标志不对）。
@@ -158,8 +158,8 @@
 1. **第一阶段只允许纯内存 `fastboot boot` 单次启动**：
    - 禁止 `fastboot flash` 任何分区、禁止写 `boot_a`、禁止切槽（`set_active`）、禁止改 GPT、禁止刷工程 ABL、禁止碰 `userdata`/HyperOS 分区。
 2. 启动脚本要求：**只刷一次，刷完立即退出，不留后台监听，刷完用一句话汇报并立刻结束对话轮次**，等用户操作并回复后再做下一步（用户多次强调过此规则，违反会被批评）。
-   - 可参考现成脚本：`<LOCAL_WORKSPACE>\macos-qvanise\private\_boot_once_and_exit.py`（传镜像绝对路径给它；若设备在 HyperOS ADB，它会自动 `adb reboot bootloader` 一次 -> 等 fastboot -> `fastboot boot` 一次后退出）。
-   - ADB/Fastboot 路径：`<LOCAL_WORKSPACE>\.workbuddy\tools\platform-tools\`（Windows `fastboot.exe`/`adb.exe`，序列号 `PDNT010000019924`；运行前把 `TEMP`/`TMP` 设到 `macos-qvanise\private\tmpadb`）。
+   - 可参考仓库工具：`tools/single_ram_boot.py`（传镜像绝对路径给它；若设备在 HyperOS ADB，它会自动 `adb reboot bootloader` 一次 -> 等 fastboot -> `fastboot boot` 一次后退出）。
+   - ADB/Fastboot 路径：`<LOCAL_WORKSPACE>\.workbuddy\tools\platform-tools\`（Windows `fastboot.exe`/`adb.exe`，序列号 `<REDACTED>`；运行前把 `TEMP`/`TMP` 设到 `<TEMP>\tmpadb`）。
 3. **RAM 实测验收清单（让用户逐项操作确认）**：
    - 测试 A：内存启动后观察是否经过 Stage 0 进入 **UniXNU 图形开机菜单**（倒计时 15 秒，音量+/-移动高亮，电源键确认）。若卡住/黑屏/闪退回安卓，记录最后画面或现象，长按电源 10 秒重启即可安全回原厂安卓（因为纯 RAM 启动）。
    - 测试 B：在菜单选默认 `macOS 27`（或按电源键等倒计时进）-> 确认能进入中文 macOS 桌面、触摸正常、无锁屏密码框。

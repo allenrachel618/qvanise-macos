@@ -389,7 +389,7 @@ def main() -> int:
     parser.add_argument(
         "--capture-root",
         type=Path,
-        default=Path("/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture"),
+        default=Path("$HOME/Project/23-Temp/sheng-gpu-golden-capture"),
     )
     parser.add_argument(
         "--out",

@@ -1,0 +1,7 @@
+
+# 提交前必须运行 scripts/check-privacy.sh 并确认 0 命中（唯一例外：1017014456@qq.com）
+# Privacy-Check: PRIVACY_OK findings=0 allowed_contact_email=1017014456@qq.com (occurrences=N)
+
+<type>(<scope>): <summary>
+
+<body>

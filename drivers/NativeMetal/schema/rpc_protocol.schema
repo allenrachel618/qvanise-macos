@@ -9,8 +9,8 @@
     "primary": "usb_gadget_cdc_ecm_ncm",
     "fallback": "usb_gadget_rndis",
     "rescue": "usb_gadget_cdc_acm_serial_and_uart",
-    "tablet_static_ip": "10.42.74.2",
-    "host_static_ip": "10.42.74.1",
+    "tablet_static_ip": "<DEVICE_IP>",
+    "host_static_ip": "<HOST_IP>",
     "cidr_prefix": 24,
     "tcp_port": 7400,
     "mtu": 1500

@@ -2194,7 +2194,7 @@ mod tests {
         let td = std::env::temp_dir().join(format!("nm_smoke_f2_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&td);
         let cffdump =
-            Path::new("/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump");
+            Path::new("$HOME/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump");
 
         let cases = [
             ("f2_case1", Frame2CaseKind::VfdDmaIndexedVarying),

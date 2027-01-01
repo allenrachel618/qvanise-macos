@@ -17,12 +17,12 @@
   },
   "compiler_pipeline_forensics": {
     "stage1_apple_msl_to_air": {
-      "cached_artifact": "shader_caches_boot1_baseline.tar.gz :: Users/rinnrei/Library/Caches/org.unixnu.metal/native-metal-shaders/0ac9e1f1cf5ea570b02c2196d7167dc0c71ebf85f844f6dffee5fe4ea73c57ba.reply",
+      "cached_artifact": "shader_caches_boot1_baseline.tar.gz :: $HOME/Library/Caches/org.unixnu.metal/native-metal-shaders/0ac9e1f1cf5ea570b02c2196d7167dc0c71ebf85f844f6dffee5fe4ea73c57ba.reply",
       "native_f16_preserved": true,
       "observed_intrinsic": "air.fma.v4f16"
     },
     "stage2_m2v_air_to_spirv": {
-      "cached_artifact": "shader_caches_boot1_baseline.tar.gz :: Users/rinnrei/Library/Caches/org.unixnu.metal/runtime-afa5ca2beffc7c17e8b9d1628f5e0b42/g1/translations/8102207dc199af860abfd1ba79549347eccb51853f575dbf363bfa702e0de032",
+      "cached_artifact": "shader_caches_boot1_baseline.tar.gz :: $HOME/Library/Caches/org.unixnu.metal/runtime-afa5ca2beffc7c17e8b9d1628f5e0b42/g1/translations/8102207dc199af860abfd1ba79549347eccb51853f575dbf363bfa702e0de032",
       "op_capability_float16_present": true,
       "emitted_fma_count": 8,
       "emitted_fma_type": "v4f32",
