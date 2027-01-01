@@ -8,3 +8,4 @@
 0005-nt01-kernel-stack-shift.patch
 0006-nt01-source-storage-start.patch
 0007-nt01-macos27-darwin26-compat.patch
+0008-nt01-baa-compat-inject.patch

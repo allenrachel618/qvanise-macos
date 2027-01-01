@@ -1,0 +1,58 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7100,6 +7100,9 @@
+ 		    "/usr/libexec/rapportd";
+ 		static const char kAirdropInsert[] __attribute__((section("__DATA_CONST,__const"))) =
+ 		    "DYLD_INSERT_LIBRARIES=/usr/lib/libunixnu_airdrop_compat.dylib";
++		static const char kBaaArg[] __attribute__((section("__DATA_CONST,__const"))) = "baa-compat";
++		static const char kBaaInsert[] __attribute__((section("__DATA_CONST,__const"))) =
++		    "DYLD_INSERT_LIBRARIES=/usr/local/lib/libunixnu_baa_compat.dylib";
+ 		static const struct {
+ 			const char *arg;
+ 			const char *path;
+@@ -7108,8 +7111,15 @@
+ 			{ kMusicArg, kMusicPath, kMusicInsert },
+ 			{ kIdsArg, kIdsPath, kIdsInsert },
+ 			{ kAirdropArg, kAirdropPath, kAirdropInsert },
++			{ kBaaArg, "/System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/Support/akd", kBaaInsert },
++			{ kBaaArg, "/System/Library/PrivateFrameworks/ApplePushService.framework/apsd", kBaaInsert },
++			{ kBaaArg, "/System/Library/PrivateFrameworks/AppleMediaServices.framework/Resources/amsaccountsd", kBaaInsert },
++			{ kBaaArg, "/System/Library/Frameworks/Accounts.framework/Versions/A/Support/accountsd", kBaaInsert },
++			{ kBaaArg, "/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored", kBaaInsert },
++			{ kBaaArg, "/usr/libexec/appleaccountd", kBaaInsert },
++			{ kBaaArg, "/System/Library/PrivateFrameworks/CloudSubscriptionFeatures.framework/FeatureAccessAgent", kBaaInsert },
+ 		};
+-		static int compat_enabled[3] = { -1, -1, -1 };
++		static int compat_enabled[10] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+ 		const char *exec_path = imgp->ip_strings + strlen(EXECUTABLE_KEY);
+ 		const char *want_insert = NULL;
+ 		for (size_t i = 0; i < sizeof(kCompatRules) / sizeof(kCompatRules[0]); i++) {
+diff --git a/security/mac_base.c b/security/mac_base.c
+--- a/security/mac_base.c
++++ b/security/mac_base.c
+@@ -1624,6 +1624,7 @@
+ 		static const char kIdsId[] __attribute__((section("__DATA_CONST,__const"))) = "com.apple.identityservicesd";
+ 		static const char kAirdropArg[] __attribute__((section("__DATA_CONST,__const"))) = "airdrop-compat";
+ 		static const char kAirdropId[] __attribute__((section("__DATA_CONST,__const"))) = "com.apple.rapportd";
++		static const char kBaaArg[] __attribute__((section("__DATA_CONST,__const"))) = "baa-compat";
+ 		static const struct {
+ 			const char *arg;
+ 			const char *csid;
+@@ -1631,8 +1632,15 @@
+ 			{ kMusicArg, kMusicId },
+ 			{ kIdsArg, kIdsId },
+ 			{ kAirdropArg, kAirdropId },
++			{ kBaaArg, "com.apple.akd" },
++			{ kBaaArg, "com.apple.apsd" },
++			{ kBaaArg, "com.apple.amsaccountsd" },
++			{ kBaaArg, "com.apple.accountsd" },
++			{ kBaaArg, "com.apple.appstored" },
++			{ kBaaArg, "com.apple.appleaccountd" },
++			{ kBaaArg, "com.apple.FeatureAccessAgent" },
+ 		};
+-		static int amfi_enabled[3] = { -1, -1, -1 };
++		static int amfi_enabled[10] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+ 		struct cs_blob *blob = csproc_get_blob(p);
+ 		const char *csid = blob != NULL ? csblob_get_identity(blob) : NULL;
+ 		if (blob != NULL && csblob_get_platform_binary(blob) && csid != NULL) {

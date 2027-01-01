@@ -92,6 +92,11 @@ IOLock *gDisplaySleepLock;
 IOLock *gGccVoteLock;
 struct sysctl_oid gPerfDiagOid;
 int gPerfDiagSysctlRegistered;
+struct Nt01SwapSnap {
+    volatile uint32_t seq, acc, rej, reason, dimsW, dimsH;
+    volatile uint32_t sx, sy, sw, sh, dx, dy, dw, dh, rot;
+};
+Nt01SwapSnap gNt01SwapSnap = {};
 
 unsigned ticksToUs(uint64_t ticks) {
     if (!ticks) return 0u;
@@ -101,7 +106,7 @@ unsigned ticksToUs(uint64_t ticks) {
 }
 
 int perfDiagSysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req) {
-    char buf[448];
+    char buf[768];
     const unsigned ma = __atomic_load_n(&nt01_gop_par_attr, __ATOMIC_RELAXED) & 0xffu;
     const unsigned flUs = ticksToUs(__atomic_load_n(&nt01_flush_last_ticks, __ATOMIC_RELAXED));
     const unsigned cpUs = ticksToUs(__atomic_load_n(&native_legacy_copy_last, __ATOMIC_RELAXED));
@@ -142,6 +147,22 @@ int perfDiagSysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req) {
              static_cast<unsigned>(__atomic_load_n(&nt01_wifi_stats[0], __ATOMIC_RELAXED)),
              static_cast<unsigned>(__atomic_load_n(&nt01_wifi_stats[4], __ATOMIC_RELAXED)),
              static_cast<unsigned>(__atomic_load_n(&nt01_wifi_stats[14], __ATOMIC_RELAXED)));
+    {
+        const uint32_t sq = __atomic_load_n(&gNt01SwapSnap.seq, __ATOMIC_ACQUIRE);
+        const size_t used = strlen(buf);
+        if (used + 200u < sizeof(buf)) {
+            snprintf(buf + used, sizeof(buf) - used,
+                     " SW=%u/%u/%u D=%ux%u S=%u,%u,%u,%u G=%u,%u,%u,%u R=%u sq=%u",
+                     static_cast<unsigned>(gNt01SwapSnap.acc), static_cast<unsigned>(gNt01SwapSnap.rej),
+                     static_cast<unsigned>(gNt01SwapSnap.reason),
+                     static_cast<unsigned>(gNt01SwapSnap.dimsW), static_cast<unsigned>(gNt01SwapSnap.dimsH),
+                     static_cast<unsigned>(gNt01SwapSnap.sx), static_cast<unsigned>(gNt01SwapSnap.sy),
+                     static_cast<unsigned>(gNt01SwapSnap.sw), static_cast<unsigned>(gNt01SwapSnap.sh),
+                     static_cast<unsigned>(gNt01SwapSnap.dx), static_cast<unsigned>(gNt01SwapSnap.dy),
+                     static_cast<unsigned>(gNt01SwapSnap.dw), static_cast<unsigned>(gNt01SwapSnap.dh),
+                     static_cast<unsigned>(gNt01SwapSnap.rot), sq);
+        }
+    }
     return SYSCTL_OUT(req, buf, strlen(buf) + 1u);
 }
 
@@ -389,6 +410,7 @@ unsigned native_legacy_prepare_report(char *out, unsigned cap) {
     return static_cast<unsigned>(snprintf(out, cap, "nt01 prepare calls=%u", native_legacy_prepare_calls));
 }
 
+extern "C" const unsigned native_legacy_request_layout[6];
 void native_legacy_swap_validation_observed(bool accepted, unsigned reason, const void *request, const void *surface) {
     if (accepted) native_legacy_swap_accepted_count = native_legacy_swap_accepted_count + 1u;
     else native_legacy_swap_rejected_count = native_legacy_swap_rejected_count + 1u;
@@ -397,6 +419,22 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
     native_legacy_swap_validation_reason = reason;
     native_legacy_swap_request = reinterpret_cast<uintptr_t>(request);
     native_legacy_swap_surface = reinterpret_cast<uintptr_t>(surface);
+    if (request) {
+        const unsigned char *b = static_cast<const unsigned char *>(request);
+        uint32_t d[2] = {0u, 0u}, sr[4] = {0u, 0u, 0u, 0u}, dr[4] = {0u, 0u, 0u, 0u}, rot = 0u;
+        memcpy(d, b + native_legacy_request_layout[4], sizeof(d));
+        memcpy(sr, b + native_legacy_request_layout[0], sizeof(sr));
+        memcpy(dr, b + native_legacy_request_layout[1], sizeof(dr));
+        memcpy(&rot, b + 0x268u, sizeof(rot));
+        gNt01SwapSnap.dimsW = d[0]; gNt01SwapSnap.dimsH = d[1];
+        gNt01SwapSnap.sx = sr[0]; gNt01SwapSnap.sy = sr[1]; gNt01SwapSnap.sw = sr[2]; gNt01SwapSnap.sh = sr[3];
+        gNt01SwapSnap.dx = dr[0]; gNt01SwapSnap.dy = dr[1]; gNt01SwapSnap.dw = dr[2]; gNt01SwapSnap.dh = dr[3];
+        gNt01SwapSnap.rot = rot;
+        gNt01SwapSnap.acc = native_legacy_swap_accepted_count;
+        gNt01SwapSnap.rej = native_legacy_swap_rejected_count;
+        gNt01SwapSnap.reason = reason;
+        __atomic_add_fetch(&gNt01SwapSnap.seq, 1u, __ATOMIC_RELEASE);
+    }
 }
 
 void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes) {

@@ -1,0 +1,168 @@
+From ddd62f15c724d647f5fcdaf65c48ae671f1f6c4e Mon Sep 17 00:00:00 2001
+From: lihaoyun6 <lihaoyun11@gmail.com>
+Date: Mon, 28 Dec 2026 06:19:27 +0800
+Subject: [PATCH 7/7] fix(display): report no hardware rotation and allow sleep
+ swap with standby MMIO ready
+
+---
+ NativeLegacyDisplay.cpp  | 61 ++++++++++++++++++++++++++++++----------
+ Test/check-multilayer.py |  1 +
+ 2 files changed, 47 insertions(+), 15 deletions(-)
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 73b3c2f..526cf4a 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -1448,7 +1448,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     void startDirect() {
+         unsigned mode=2;PE_parse_boot_argn("dpu-scanout",&mode,sizeof(mode));
+         if(mode<2 || !&native_ufs_dpu_map || !&native_ufs_dpu_state || !(native_ufs_dpu_state>>31) || !primary) {
+-            publishOneLayer();removeProperty("IOMFBDisableFlip");return;
++            publishOneLayer();return;
+         }
+         IODeviceMemory *memory=IODeviceMemory::withRange(0xae01000,0x8f000);
+         mdpMap=memory?memory->map(kIOMapAnywhere|kIOMapInhibitCache):nullptr;
+@@ -1462,7 +1462,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             if(addedLatch)loop->removeEventSource(latchTimer);
+             if(addedFence)loop->removeEventSource(fenceTimer);
+             OSSafeReleaseNULL(mdpMap);OSSafeReleaseNULL(latchTimer);OSSafeReleaseNULL(fenceTimer);
+-            publishOneLayer();removeProperty("IOMFBDisableFlip");return;
++            publishOneLayer();return;
+         }
+         mdp=reinterpret_cast<volatile uint32_t *>(mdpMap->getVirtualAddress());
+         const NativeDpuBackendOps *ops=__atomic_load_n(&gDpuBackendOps,__ATOMIC_ACQUIRE);
+@@ -1493,7 +1493,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             loop->removeEventSource(fenceTimer);
+             OSSafeReleaseNULL(mdpMap);OSSafeReleaseNULL(latchTimer);OSSafeReleaseNULL(fenceTimer);
+             mdp=nullptr;
+-            publishOneLayer();removeProperty("IOMFBDisableFlip");return;
++            publishOneLayer();return;
+         }
+         directPagesCap=pagesCap;
+         if(wantMulti) {
+@@ -1517,10 +1517,10 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             } else {
+                 if(lock)IOSimpleLockFree(lock);
+                 if(state)IOFree(state,sizeof(MultiLayerState));
+-                publishOneLayer();removeProperty("IOMFBDisableFlip");
++                publishOneLayer();
+             }
+         } else {
+-            publishOneLayer();removeProperty("IOMFBDisableFlip");
++            publishOneLayer();
+         }
+         unsigned sfMode=1;PE_parse_boot_argn("gop-surface-fence",&sfMode,sizeof(sfMode));
+         gopSurfaceFence=(sfMode!=0);
+@@ -2386,7 +2386,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             return;
+         }
+         if(!latchRequest)return;
+-        if(systemSleepingNow() || !displayMmioReady()) {
++        if(!displayHardwareReady()) {
+             latchSuspended=true;
+             (void)armWakePoll();
+             return;
+@@ -3388,10 +3388,6 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     }
+     bool displayMmioReady() {
+         if(!isBlankIntentAuthorized())return false;
+-        if(systemSleepingNow()) {
+-            displayAwakeConfirmed=false;
+-            return false;
+-        }
+         {
+             StandbySpinGuard guard(gBlankIntentLock);
+             if(gPhysicalStandbyOff || gStandbyEntryPending || gBlankIntentStandbyOff) {
+@@ -3403,10 +3399,38 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             displayAwakeConfirmed=sheng_display_standby_mmio_ready();
+             return displayAwakeConfirmed;
+         }
++        if(systemSleepingNow()) {
++            displayAwakeConfirmed=false;
++            return false;
++        }
+         return !panelPowerOff && !standbyRequested && displayAwakeConfirmed;
+     }
++    // True when the board reports display MMIO/clocks still accessible. With disp-standby=0/1
++    // that stays true through system sleep and logical panel-off bookkeeping, so an already
++    // latched display-sleep swap can still retire without being stalled by the 5 s SwapWait
++    // timeout. Standby modes that actually gate the display report false from the board hook;
++    // outside system sleep the logical standby flags still gate MMIO as before.
++    bool displayHardwareReady() {
++        if(!isBlankIntentAuthorized())return false;
++        if(&sheng_display_standby_mmio_ready) {
++            if(!sheng_display_standby_mmio_ready())return false;
++            if(systemSleepingNow())return true;
++            StandbySpinGuard guard(gBlankIntentLock);
++            if(gPhysicalStandbyOff || gStandbyEntryPending || gBlankIntentStandbyOff)return false;
++            return true;
++        }
++        return displayMmioReady();
++    }
+     enum class WakeStatus : uint8_t { Ready, Deferred, Failed };
+     WakeStatus waitDisplayAwake() {
++        // On boards that keep display MMIO clocks alive through system sleep (disp-standby=0/1),
++        // the final display-sleep swap must be allowed to flip/retire even though the system
++        // WillSleep flag and display power-off flags are already set. Hardware-gating standby
++        // modes report false from the board hook and keep the gated wake path below.
++        if(systemSleepingNow() && isBlankIntentAuthorized() &&
++           &sheng_display_standby_mmio_ready && sheng_display_standby_mmio_ready()) {
++            return WakeStatus::Ready;
++        }
+         if(!&sheng_display_standby_wait_awake) {
+             if(panelPowerOff || systemSleepingNow())return WakeStatus::Failed;
+             if(&sheng_display_standby_mmio_ready && !&sheng_display_standby_notify) {
+@@ -3987,10 +4011,11 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     // scaler, which does not exist here (backboardd aborts: "Failed to create IOSurfaceAccelerator"). This display scans out one layer
+     // unless a verified multi-layer DPU backend activates (publishMultiLayerProperties).
+     void publishOneLayer() {
+-        OSDictionary *layers=OSDictionary::withCapacity(1);
++        OSDictionary *layers=OSDictionary::withCapacity(2);
+         OSNumber *count=OSNumber::withNumber(1ULL,32);
+-        if(layers && count && layers->setObject("MaxNumLayers",count))setProperty("IOMFBNumLayers",layers);
+-        OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);
++        OSNumber *full=OSNumber::withNumber(1ULL,32);
++        if(layers && count && full && layers->setObject("MaxNumLayers",count) && layers->setObject("FullFrameRequired",full))setProperty("IOMFBNumLayers",layers);
++        OSSafeReleaseNULL(full);OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+         removeProperty("CursorPlane");
+ #endif
+@@ -4495,7 +4520,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+                 __asm__ volatile("dsb sy" ::: "memory");
+                 const NativeDpuBackendOps *ops=__atomic_load_n(&gDpuBackendOps,__ATOMIC_ACQUIRE);
+                 if(backendActive && ops && ops->blank) {
+-                    if(!displayMmioReady()) {
++                    if(!displayHardwareReady()) {
+                         (void)armWakePoll();
+                         return true;
+                     }
+@@ -5794,10 +5819,16 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+                !putNumber(source,"MaxSrcRectWidth",8192) || !putNumber(source,"MaxSrcRectTotal",0) ||
+                !putNumber(source,"IOMFBMaxCompressedSizeInBytes",0))break;
+             if(!putNumber(scaling,"RGBLayer_MinScaleFraction",4) || !putNumber(scaling,"RGBLayer_MaxScale",4))break;
++            // This framebuffer has no hardware rotation or flip: advertise that truthfully so WindowServer
++            // rotates the compositor's full-frame output in software and keeps the native panel timing.
++            // Without these, SLSSetDisplayRotation switches the display to an unsupported rotated mode,
++            // swap validation rejects the new dimensions and the panel falls back to the boot framebuffer.
+             done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
+                  setProperty("TimingElements",timings) && setProperty("PreferredTimingElements",timings) &&
+                  setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
+-                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
++                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling) &&
++                 setProperty("IOMFBSupportsRotation",kOSBooleanFalse) && setProperty("SupportsRotation",kOSBooleanFalse) &&
++                 setProperty("IOMFBDisableFlip",kOSBooleanTrue);
+         } while(false);
+         OSSafeReleaseNULL(attributes);OSSafeReleaseNULL(product);OSSafeReleaseNULL(chromaticity);OSSafeReleaseNULL(white);
+         OSSafeReleaseNULL(transport);OSSafeReleaseNULL(source);OSSafeReleaseNULL(scaling);OSSafeReleaseNULL(colors);
+diff --git a/Test/check-multilayer.py b/Test/check-multilayer.py
+index 59aa338..8a5fb27 100644
+--- a/Test/check-multilayer.py
++++ b/Test/check-multilayer.py
+@@ -427,6 +427,7 @@ def extract(start_marker, end_marker):
+     bool hasActiveGpuPresenter() const { return gpuPresenter != nullptr; }
+     bool systemSleepingNow() const { return sleeping; }
+     bool displayMmioReady() const { return mmioReady && !sleeping; }
++    bool displayHardwareReady() const { return displayMmioReady(); }
+     bool armWakePoll() { wakePollArmed = true; ++wakePollArms; if (latchTimer) latchTimer->setTimeoutUS(10000); return latchTimer != nullptr; }
+     void wakePollTick() { wakePollArmed = false; ++wakePollTicks; }
+     bool latchSuspended = false, latchLateLogged = false;

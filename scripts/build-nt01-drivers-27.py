@@ -40,6 +40,7 @@ NT01_C_SOURCES = [
     'Nt01Hid.c',
     'Nt01DiagOverlay.c',
     'Nt01Aw882xx.c',
+    'Nt01AudioReach.c',
     'Nt01WcnPower.c',
     'FatVolume.c',
     'QcomMdt.c',
@@ -75,6 +76,7 @@ NT01_CPP_SOURCES = [
 ]
 
 NT01_LATE_CPP_SOURCES = [
+    'Nt01AudioService.cpp',
     'Nt01Backlight.cpp',
     'Nt01BatteryProbe.cpp',
     'Nt01UsbProbe.cpp',
@@ -636,34 +638,8 @@ static int nt01BlitScaledRotated(volatile void *dst,uint64_t dstLength,uint64_t 
         'startHardware logical dims',
     )
 
-    replace_once(
-        '            if(PE_current_console(&blank) || blank.v_baseAddr!=bootMapping->getPhysicalAddress() ||\n'
-        '               blank.v_width!=bw || blank.v_height!=bh || blank.v_depth!=32 || blank.v_rotate ||\n'
-        '               !native_legacy_surface_bounds(bw,bh,blank.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {\n'
-        '                native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;\n'
-        '            }\n'
-        '            if(snapshotPin.deferFallbackKickIfActive())return;\n'
-        '            if(!native_legacy_prepare_scanout()) {native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}\n'
-        '            directToBoot();\n'
-        '            noteScanTaken(request,&scanBlank);\n'
-        '            if(!native_legacy_fill_pixels(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),\n'
-        '                bootMapping->getLength(),blank.v_rowBytes,bw,bh,0xff000000U)) {',
-        '            const unsigned brot=nt01FbRotate();\n'
-        '            const bool brotSwapped=(brot==1u || brot==3u);\n'
-        '            if(PE_current_console(&blank) || blank.v_baseAddr!=bootMapping->getPhysicalAddress() ||\n'
-        '               (brotSwapped?blank.v_height:blank.v_width)!=bw || (brotSwapped?blank.v_width:blank.v_height)!=bh ||\n'
-        '               blank.v_depth!=32 || blank.v_rotate ||\n'
-        '               !native_legacy_surface_bounds(uint32_t(blank.v_width),uint32_t(blank.v_height),blank.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {\n'
-        '                native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;\n'
-        '            }\n'
-        '            if(snapshotPin.deferFallbackKickIfActive())return;\n'
-        '            if(!native_legacy_prepare_scanout()) {native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}\n'
-        '            directToBoot();\n'
-        '            noteScanTaken(request,&scanBlank);\n'
-        '            if(!native_legacy_fill_pixels(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),\n'
-        '                bootMapping->getLength(),blank.v_rowBytes,uint32_t(blank.v_width),uint32_t(blank.v_height),0xff000000U)) {',
-        'kickOnce blank swap',
-    )
+    # upstream 9c23b508: blank swap path restructured (GPU presenter / waitDisplayAwake check).
+    # fb-rotate=0 path needs no swapped-dimension rewrite here, so leave upstream code intact.
 
     replace_once(
         '           PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() ||\n'
@@ -693,34 +669,20 @@ static int nt01BlitScaledRotated(volatile void *dst,uint64_t dstLength,uint64_t 
         'kickOnce directOn stat',
     )
     replace_once(
-        '        if(nativeFull && directOn && !half && !gpuBypass && !latchRequest) {',
-        '        if(nativeFull && directOn && !rotSwapped && !half && !gpuBypass && !latchRequest) {',
+        '        if(!ml && nativeFull && directOn && !half && !gpuBypass && !latchRequest) {',
+        '        if(!ml && nativeFull && directOn && !rotSwapped && !half && !gpuBypass && !latchRequest) {',
         'kickOnce directOn flip',
     )
+    # upstream 9c23b508: startDirect early-return lines no longer carry removeProperty("IOMFBDisableFlip");
+    # the fb-rotate multi-thread fenceTimer workaround is unnecessary on the fb-rotate=0 (DPU direct) path.
     replace_once(
-        '        if(mode<2 || !&native_ufs_dpu_map || !&native_ufs_dpu_state || !(native_ufs_dpu_state>>31) || !primary) {\n'
-        '            publishOneLayer();removeProperty("IOMFBDisableFlip");return;\n'
-        '        }',
-        '        if(mode<2 || !&native_ufs_dpu_map || !&native_ufs_dpu_state || !(native_ufs_dpu_state>>31) || !primary) {\n'
-        '            if(nt01FbRotate()!=0u && !fenceTimer) {\n'
-        '                if(IOWorkLoop *rloop=getWorkLoop()) {\n'
-        '                    fenceTimer=IOTimerEventSource::timerEventSource(this,&NativeLegacyDisplay::fenceFired);\n'
-        '                    if(fenceTimer && rloop->addEventSource(fenceTimer)!=kIOReturnSuccess)OSSafeReleaseNULL(fenceTimer);\n'
-        '                }\n'
-        '            }\n'
-        '            publishOneLayer();removeProperty("IOMFBDisableFlip");return;\n'
-        '        }',
-        'startDirect rotated fenceTimer',
-    )
-
-    replace_once(
-        '        if(!nativeFull && directOn && fenceTimer && !latchRequest) {',
-        '        if(((!nativeFull && directOn && !rotSwapped) || (rotSwapped && !gpuBypass && nt01RotFenceReady())) && fenceTimer && !latchRequest) {',
+        '        if((ml || !nativeFull) && directOn && fenceTimer && !latchRequest) {',
+        '        if((((ml || !nativeFull) && directOn && !rotSwapped) || (rotSwapped && !gpuBypass && nt01RotFenceReady())) && fenceTimer && !latchRequest) {',
         'kickOnce directOn partial',
     )
     replace_once(
-        '        if(nativeFull && !gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {',
-        '        if(nativeFull && !rotSwapped && !gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {',
+        '        if(nativeFull && !bypassThisFrame && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {',
+        '        if(nativeFull && !rotSwapped && !bypassThisFrame && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {',
         'kickOnce gpu_offer gate',
     )
 
@@ -879,20 +841,42 @@ static int nt01BlitScaledRotated(volatile void *dst,uint64_t dstLength,uint64_t 
         'kickOnce drop swap during user sleep',
     )
 
-    sleep_reason_old = (
-        '            else if(reason==0){const bool wasBlanked=gPanelBlanked;gPanelBlanked=false;'
-        '__atomic_store_n(&native_legacy_panel_off,0u,__ATOMIC_RELEASE);'
-        'if(wasBlanked && &sheng_display_standby_notify)sheng_display_standby_notify(false);}'
+    # upstream 9c23b508 restructured validateSwap / panel-blank state handling and added
+    # proper waitDisplayAwake() + standby MMIO ready logic; the old reason==0 user-sleep
+    # string no longer exists.  KickOnce still drops swaps while gNt01UserSleep is set
+    # (above), which keeps the power-button display sleep working.
+    # fb-full-only: reject non-full-rect swaps so WindowServer falls back to GPU
+    # composition (full-frame identity swaps) instead of the slow CPU scaled blit,
+    # e.g. when the display is rotated in software by WindowServer.
+    replace_once(
+        '        unsigned enabled=1;PE_parse_boot_argn("offline-legacy-validate",&enabled,sizeof(enabled));\n'
+        '        if(enabled==1 && logicalPmReady() && primary && bootMapping && request) {\n',
+        '        unsigned enabled=1;PE_parse_boot_argn("offline-legacy-validate",&enabled,sizeof(enabled));\n'
+        '        unsigned nt01FullOnly=0u;PE_parse_boot_argn("fb-full-only",&nt01FullOnly,sizeof(nt01FullOnly));\n'
+        '        if(enabled==1 && logicalPmReady() && primary && bootMapping && request) {\n',
+        'validateSwap full-only flag',
     )
-    sleep_reason_new = (
-        '            else if(reason==0 && !__atomic_load_n(&gNt01UserSleep,__ATOMIC_ACQUIRE)){'
-        'const bool wasBlanked=gPanelBlanked;gPanelBlanked=false;'
-        '__atomic_store_n(&native_legacy_panel_off,0u,__ATOMIC_RELEASE);'
-        'if(wasBlanked && &sheng_display_standby_notify)sheng_display_standby_notify(false);}'
+    replace_once(
+        '                   options && layer0Ok && word(kRequestDims)==width && word(kRequestDims+4)==height) {\n'
+        '                    reason=4;\n'
+        '                    IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);\n',
+        '                   options && layer0Ok && word(kRequestDims)==width && word(kRequestDims+4)==height &&\n'
+        '                   (nt01FullOnly==0u || (native_legacy_is_full_rect(srcRect,width,height) &&\n'
+        '                                         native_legacy_is_full_rect(dstRect,width,height)))) {\n'
+        '                    reason=4;\n'
+        '                    IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);\n',
+        'validateSwap reject non-full',
     )
-    require(text.count(sleep_reason_old) == 2,
-            f'stage_legacy_display_source anchor mismatch (validateSwap user-sleep guard): count={text.count(sleep_reason_old)}')
-    text = text.replace(sleep_reason_old, sleep_reason_new)
+    replace_once(
+        '        const bool nativeFull=native_legacy_is_full_rect(srcRect,width,height) &&\n'
+        '            native_legacy_is_full_rect(dstRect,width,height) && surfW>=width && surfH>=height;\n',
+        '        unsigned nt01IgnoreDst=0u;PE_parse_boot_argn("fb-ignore-dst",&nt01IgnoreDst,sizeof(nt01IgnoreDst));\n'
+        '        const bool nativeFull=native_legacy_is_full_rect(srcRect,width,height) &&\n'
+        '            (nt01IgnoreDst!=0u || native_legacy_is_full_rect(dstRect,width,height)) && surfW>=width && surfH>=height;\n',
+        'kickOnce nativeFull ignore dst',
+    )
+    sleep_reason_old = None
+    sleep_reason_new = None
 
     replace_once(
         '    void announcePoweredByFirmware() {\n'
