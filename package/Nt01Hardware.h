@@ -107,6 +107,16 @@
 #define NT01_GCC_I2CHUB_CBCR_SAHB    0x23000u       // hwcg bit 1
 #define NT01_GCC_I2CHUB_CBCR_CORE    0x23004u
 #define NT01_GCC_I2CHUB_CBCR_SE8     0x170e4u
+
+// Speaker audio (M1, upstream kaoyu726-alt/UniXNU-nt01 de92f4c): I2C0 amp bus + Secondary TDM pins + GCC SE3 clock
+#define NT01_I2C0_SDA_GPIO           70u            // i2chub0_se3_l0
+#define NT01_I2C0_SCL_GPIO           71u            // i2chub0_se3_l1
+#define NT01_GCC_I2CHUB_SE3_VOTE_MASK ((1u << 7) | (1u << 8) | (1u << 13)) // s_ahb + core + s3
+#define NT01_GCC_I2CHUB_SE3_CBCR     0x17058u
+#define NT01_GCC_I2CHUB_SE3_RCG      0x1705cu       // CMD_RCGR; CFG_RCGR at +4 (19.2 MHz BI_TCXO)
+#define NT01_TDM_SCK_GPIO            121u           // i2s1_sck (TLMM func 1)
+#define NT01_TDM_WS_GPIO             123u           // i2s1_ws  (TLMM func 1)
+#define NT01_TDM_DOUT_GPIO           124u           // i2s1_data1 (GPIO122 is DIN, unused)
 #define NT01_LP8556_ADDR             0x2cu
 #define NT01_AW37504_ADDR            0x3eu
 #define NT01_BACKLIGHT_MAX_LEVEL     4095u          // 12-bit logical range (DT bl-max-level = 0xfff)
