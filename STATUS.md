@@ -4,9 +4,17 @@
 > **总交接文档（整合全部任务）**：`macos-qvanise/HANDOVER-2026-12-29.md`（2026-12-29 11:46 暂停时状态）。
 > **接续入口（换 WorkBuddy 账号 / 换应用时先读这个）**：`macos-qvanise/CONTINUITY.md`（自包含：进度位置、丢失项补救、WSL 环境重建、Actions 配置清单、Stage 2 阻塞清单）。
 > 完整历史已归档：`logs/STATUS-HISTORY-20261228.md`（2026-12-28 22:16 → 12-29 08:43 全过程）。
-> 最后更新：2027-01-01 00:20 GMT+8
+> 最后更新：2027-01-01 08:58 GMT+8
 
 ## 0. 当前状态
+
+- **2027-01-01 08:58（GitHub 新鲜度核对：本仓库与本地最新一致；3 处上游参考快照落后，已拉取补丁待升级；2 份本地陈旧副本已替换）**：
+  - **本仓库 `allenrachel618/qvanise-macos` HEAD `61be04ef`**：本地 `STATUS.md` / `private/tmp_repo/README.md` 与远端逐字节一致（sha `b980f968…` / `1f159a25…`）。发现并替换本地陈旧副本：`board.toml`（原 12-29 的 caihong 派生 qvanise 版 → 远端 nt01 版 `f0eb8db0…`；旧件备份 `private/stale_docs_backup/`）、`README.github.md`（→ 远端 20698B 版）；`CONTINUITY.md` 顶部已加时效声明（正文是 12-31 18:28 快照）。
+  - **上游 `kaoyu726-alt/UniXNU-nt01` HEAD `de92f4c4`**（2026-12-31T16:04Z）：Mac 树 `Nt01AudioProbe.cpp` / `Nt01AudioService.cpp` / `Nt01AudioReach.c` / `test_nt01_audio_c.c` 的 blob 哈希与 HEAD 完全一致（TDM lane_mask=1 / HW_INTF_CLK_CFG 6.144MHz 等修复已在树内）；落后项：`Nt01BootReset.cpp`（HEAD 含 7215dae8 `kern.nt01_reboot_edl` 走 TZ SCM TCSR 版本，10715→15926B）、`porting.toml`、`scripts/build-nt01-drivers-27.py`（我们树内有音频注册本地补丁，不能整覆盖）。
+  - **`UniXNU/GopFramebuffer`：本地快照 = `c24022f`（git blob 核对一致）→ 上游 HEAD `9c23b508`（12-28），落后 11 提交 / 7 个补丁**：multi-layer CTL_FLUSH 串行化与 UBWC layout sync、iOS27 layer transform/edge/EDR 校验、UBWC 锚点 PA 缓存、VBlank CoarseOvershoot 修复、PM standby 锁序、multi-layer activeRequest + timed-present + head adoption、**`report no hardware rotation`（硬件旋转声明）**、sleep swap standby 等；`NativeLegacyDisplay.cpp` +2503/−341。补丁已存 `private/upstream_latest/gopframebuffer_c24022f_to_9c23b508.patch`（463KB）→ **显示管线下一步：升到 9c23b508 并适配 drivers-27 阶段补丁锚点**。
+  - **`UniXNU/AppleKeyStoreState`：本地快照 = `f08daaac`（12-21）→ 上游 HEAD `25b0619f`（12-28），落后 3 个补丁**：`1c71b832`（iOS 26/27 change-secret epilogue sel 105 + remote peer state sel 57）、`2405e49b`（per-user 状态定稿 / BioUnlock / selector 42 处理 #13）、`25b0619f`（静态内核链接 weak 默认定义）。补丁已存 `private/upstream_latest/applekeystorestate_f08daaac_to_25b0619f.patch`（188KB）→ **iCloud 登录下一步：先升 AppleKeyStoreState 到 25b0619f，再对照 xin1104 `PadKeyStoreStandIn.cpp`**。
+  - **其他参考最新**：xin1104 v0.6.80（12-31T17:30Z）称「彻底修复本地账户改密与 Apple ID / App Store 兼容 #37/#54——无硬件安全隔区下的本地账户安全令牌策略自愈 + 系统认证兼容层」，另默认关闭软件 P2P 无线（根治进桌面 44s Wi-Fi 掉线重启）、GPU 调频、虚拟触控板、可配置息屏深睡；Pad2 Pro v1.2.0（12-31T06:12Z）显示侧：外接清晰档、切换显示模式画面完整、按面板实测色域校准、压缩内存上限约翻倍（14GB 程序可跑）、无密码账户可用音乐/小组件/Siri。
+  - **设备**：08:49 检查仍离线（SSH 10.36.109.54 超时、ping 不通、adb/fastboot 无设备）。v7（`fb-rotate=0` 竖屏实验）卡住后需强退重启；恢复后先回横屏 v5 验证基线，再验 v6（`dpu=2 dpu-scanout=2`）与升级版显示驱动；竖屏不作为结果保留。
 
 - **2027-01-01 08:25（🎉 内存修复成功：window-auto 打开后 hw.memsize 6.47GiB → 14.35GiB（15,397,584,896 B），41s 正常进桌面零回退）**：
   - **根因**：我们 boot args 里的 `window-auto=0` 禁用了 DarwinBoot 动态窗口扩展，XNU 只拿到 ADT 配置的小窗口（6.47GiB）。xin1104（OPD2404，16GB 设备）的 kernel_args 里根本没有 window-auto（默认启用），靠 `DarwinDynamicHighWindowSize` 从 UEFI 内存图自动算高段窗口（上限 16GiB 解析界内，含 bank 间隙 excluded ranges）。
