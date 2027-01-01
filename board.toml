@@ -175,27 +175,20 @@ timeout = 3
 # wifi=1, bluetooth=1, buttons=1) are staged off during first desktop bring-up after
 # Test 9 hit ZTE Crashdump 19D2:0112 on unclocked QUP/SMMU MMIO; re-enable one by one
 # once macOS 27.3 desktop renders.
-# Test 16 enables landscape orientation (fb-rotate=1, USB-C on the right) and
-# clock-gated touch/stylus/pointer, LP8556 backlight + standby, physical buttons
-# Consumer Control HID, and USB-C OTG host while dropping verbose exec-log=1.
-# Test 16b (e88b912, run 52304589361) reached the macOS 27.3 desktop on hardware;
-# Test 16d removed blocking nt01-diag-hold=15 (Test 16c) and synthetic mouse
-# pointer (opt-in via nt01-touch-pointer=1); Test 16e enables live -v diagnostics,
-# removes unverified GPIO 161 reset per DTBO[15], and guards rotated GPU-fence
-# waits behind live Adreno fence publication.
-# Test 20 enables cpufreq=4, thermal=1, rotated dirty-tile 64-bit scanout,
-# low-latency touch + CPU interaction boost, and one-shot boot wake.
-# Test 21 adds aks-screen-lock=0 and hardens SPMI dsb sy + Power button debounce.
-# Test 23 switches usb=3 (AppleUSBXDCI Device mode; usb=2 remains available for Host mode).
-# Test 24 restores usb=2 Host mode (macOS 27.3 has no lockdownd), boots ADSP from modem_a
-# for PMIC GLINK real battery/charging (adsp=2), and trains WCN7850 PCIe0 link (wifi=2).
-# Test 25 enables the Ath12k mission path after the link probe: Apps-SMMU pass-through,
-# contiguous DMA, PCI MSI programming, Apple80211/en0 forwarding and wpa_supplicant.
+# v9c baseline (2027-01-01, matches the released boot-t16b-next-full-v9c-ignoredst.img):
+# - fb-rotate=0: panel stays at its native 1800x2880 timing; WindowServer rotates 90 deg
+#   in software (HiDPI 1440x900 pt @ 2880x1800 px) and the driver bypasses the CPU blit.
+# - fb-ignore-dst=1: accept the rotated swap's 95.6% dstRect and DPU direct-scan the full
+#   source surface (zero-copy); fb-full-only=0 keeps the permissive validation path.
+# - dpu=2 dpu-scanout=2: DPU direct scanout enabled.
+# - window-auto is NOT disabled (DarwinBoot widens the high DRAM window to 14.35 GiB).
+# - bluetooth=1 audio=2: WCN7850 Bluetooth + NT01 speaker path are enabled in the
+#   combined baseline; configs/profiles/{desktop,bluetooth,audio}.toml provide the
+#   three reduced/isolated runtime profiles.
 kernel_args = [
   "serial=3",
   "debug=0x14e",
   "vc-text=1",
-  "-v",
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
@@ -216,15 +209,17 @@ kernel_args = [
   "offline-legacy-cpu-present=1",
   "offline-legacy-phase=4",
   "offline-key-events=1",
-  "fb-rotate=1",
+  "fb-rotate=0",
+  "fb-ignore-dst=1",
+  "fb-full-only=0",
   "vsync=120",
   "vsync-fixed=1",
   "fb-half=2",
   "ca-triple-buffer=1",
   "aks=1",
   "aks-sls=3",
-  "aks-screen-lock=0",
   "aks-data-identity=2",
+  "aks-screen-lock=0",
   "apfs-boot-shim=1",
   "timebase-hz=24000000",
   "ethernet=1",
@@ -238,16 +233,23 @@ kernel_args = [
   "backlight=1",
   "buttons=1",
   "usb=2",
-  "adsp=2",
-  "wifi=3",
   "battery=1",
-  "cpufreq=4",
-  "thermal=1",
   "native-source-storage=1",
   "native-ufs-root=1",
   "root-partition=unixnu-root",
   "data-partition=unixnu-data",
-  "data-persist=1",
+  "data-persist=2",
+  "autoreset=0",
+  "-no_panic_reset",
+  "adsp=2",
+  "wifi=3",
+  "cpufreq=4",
+  "thermal=1",
+  "wifi-aj=2",
+  "bluetooth=1",
+  "audio=2",
+  "dpu=2",
+  "dpu-scanout=2",
 ]
 # Verified 26C5035r signed-text fixups applied after code-signing validation:
 # 1. QuartzCore IOMFBDisplay::framebuffer_pixel_format (BGRA instead of RGhA under vmm-present)

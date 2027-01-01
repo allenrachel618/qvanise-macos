@@ -1,0 +1,5 @@
+name = "desktop"
+title = "macOS 27 (Desktop, no BT/Audio)"
+# Desktop profile: v9c baseline without the Bluetooth / speaker debug toggles.
+remove_args = ["bluetooth=1", "audio=2"]
+append_args = []

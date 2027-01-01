@@ -1,0 +1,5 @@
+name = "audio"
+title = "macOS 27 (Audio)"
+# Audio profile: baseline with bluetooth=1 removed so only the speaker path (audio=2) is enabled.
+remove_args = ["bluetooth=1"]
+append_args = []

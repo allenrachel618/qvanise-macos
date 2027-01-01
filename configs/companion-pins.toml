@@ -12,3 +12,18 @@ commit = "f8cd5789f33614fabee0901fbb512b050efbaa58"
 [companion.sm8550]
 repository = "UniXNU/UniXNU-sm8550-common"
 commit = "507be685956d29a7e0f256f44547b732618c5375"
+
+# Upstream driver snapshots vendored under drivers/ and mirrored as .patch series.
+# GopFramebuffer: c24022f + patches/gopframebuffer/0001..0007 == 9c23b508 (vendored tree).
+[companion.gopframebuffer]
+repository = "UniXNU/GopFramebuffer"
+commit = "9c23b508716d5aef18e2cbc319fcb7c8c1e00444"
+base_commit = "c24022f03d812b2d7637825fe3e91896d6bba100"
+patches = "patches/gopframebuffer"
+
+# AppleKeyStoreState: f08daaac + patches/applekeystorestate/0001..0003 == 25b0619f.
+[companion.applekeystorestate]
+repository = "UniXNU/AppleKeyStoreState"
+commit = "25b0619fcd700be9e3d0289c7a6b7404a6f69df5"
+base_commit = "f08daaacce161c5eb462c5fc29fc3aded248e1a9"
+patches = "patches/applekeystorestate"

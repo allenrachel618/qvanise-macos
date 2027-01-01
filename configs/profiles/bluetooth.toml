@@ -1,0 +1,5 @@
+name = "bluetooth"
+title = "macOS 27 (Bluetooth)"
+# Bluetooth profile: baseline with audio=2 removed so only WCN7850 BT is enabled.
+remove_args = ["audio=2"]
+append_args = []
