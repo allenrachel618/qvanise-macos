@@ -98,6 +98,9 @@ jobs:
       - name: Overlay vendored NT01 driver snapshots into UniXNU
         run: python3 device/scripts/prepare-unixnu-tree.py --unixnu UniXNU --device device
 
+      - name: Generate NT01 kernel config (16 KiB defconfig)
+        run: python3 UniXNU/unixnu defconfig nt01_macos_defconfig -D device
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
