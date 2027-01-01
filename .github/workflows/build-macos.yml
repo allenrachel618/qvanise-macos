@@ -1,0 +1,196 @@
+name: NT01 macOS 27.3 Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check (offline, ubuntu) | kernel (zero-secret, macos) | package | firmware | full"
+        type: choice
+        options:
+          - check
+          - kernel
+          - package
+          - firmware
+          - full
+        default: kernel
+      runner:
+        description: "GitHub-hosted macOS arm64 runner image"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+        default: macos-26
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nt01-${{ github.ref }}-${{ github.event_name }}-${{ inputs.mode || 'check' }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ENV_HINTS: "1"
+
+jobs:
+  check:
+    name: Offline check (no secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reproducibility gate
+        run: |
+          python3 scripts/check-repro.py
+          python3 -m unittest scripts/test_nt01_drivers.py -v
+          python3 -m py_compile scripts/*.py tools/*.py
+          bash -n tools/build-userland.sh tools/tiano/build.sh userland/audio-hal/build.sh scripts/package.sh
+
+  macos-build:
+    name: Build (${{ inputs.mode || 'kernel' }})
+    if: github.event_name == 'workflow_dispatch' && inputs.mode != 'check'
+    needs: check
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 350
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Resolve companion pins
+        id: pins
+        run: |
+          python3 - device/configs/companion-pins.toml <<'PY'
+          import os, sys, tomllib
+          data = tomllib.loads(open(sys.argv[1], "rb").read().decode("utf-8"))["companion"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"unixnu={data['unixnu']['commit']}\n")
+              out.write(f"uefi={data['uefi']['commit']}\n")
+          PY
+
+      - name: Check out UniXNU core (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ steps.pins.outputs.unixnu }}
+          path: UniXNU
+          submodules: recursive
+
+      - name: Check out uefi-sheng (firmware/full modes only)
+        if: inputs.mode == 'firmware' || inputs.mode == 'full'
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: ${{ steps.pins.outputs.uefi }}
+          path: uefi-nt01
+          submodules: recursive
+
+      - name: Overlay vendored NT01 driver snapshots into UniXNU
+        run: python3 device/scripts/prepare-unixnu-tree.py --unixnu UniXNU --device device
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode found" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+          DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+          if ! echo "$XCODE_DEV" | grep -q 'Xcode_26\.6'; then
+            python3 - <<'PY'
+          from pathlib import Path
+          for p in Path("UniXNU/scripts").glob("*.py"):
+              text = p.read_text(encoding="utf-8")
+              if "'-Wno-unnecessary-virtual-specifier'" in text and "'-Wno-unknown-warning-option'" not in text:
+                  p.write_text(text.replace("'-Wno-unnecessary-virtual-specifier'", "'-Wno-unknown-warning-option', '-Wno-unnecessary-virtual-specifier'"), encoding="utf-8")
+                  print("Patched warning flag in", p)
+          PY
+          fi
+
+      - name: Install host tools
+        run: |
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison zstd openssl@3 unifdef lzfse
+          echo "LLVM_BIN=$(brew --prefix llvm)/bin" >> "$GITHUB_ENV"
+
+      - name: Cache extracted IPSW components
+        uses: actions/cache@v4
+        with:
+          path: UniXNU/out/ipsw
+          key: nt01-ipsw-26C5035r-v1
+
+      - name: Build kernel (zero secrets)
+        run: |
+          export PATH="$(brew --prefix llvm)/bin:/opt/homebrew/opt/lld/bin:/opt/homebrew/bin:$PATH"
+          python3 device/scripts/build-nt01-kernel.py --unixnu UniXNU --device device --out out
+
+      - name: Build userland helpers (nt01-rot, BAA dylib, AudioHAL)
+        run: |
+          export PATH="/opt/homebrew/bin:$PATH"
+          bash device/tools/build-userland.sh out/userland
+
+      - name: Download v9c base image and pack boot image (package/full)
+        if: inputs.mode == 'package' || inputs.mode == 'full'
+        run: |
+          export PATH="/opt/homebrew/bin:$PATH"
+          curl -fsSL -o out/base-v9c.img \
+            https://github.com/allenrachel618/qvanise-macos/releases/download/v9c/boot-t16b-next-full-v9c-ignoredst.img
+          echo "641d62d384bc253c009dfeea47054506cf0cd144f6e5a5108ead25166723051d  out/base-v9c.img" | shasum -a 256 -c -
+          python3 device/tools/local_avb_pack.py --base out/base-v9c.img --kernel out/kernel.macho --out out/boot-nt01.img --verify-avb
+          shasum -a 256 out/boot-nt01.img | tee out/boot-nt01.sha256
+
+      - name: Fetch vendor dumps and build firmware (firmware/full)
+        if: inputs.mode == 'firmware' || inputs.mode == 'full'
+        env:
+          UEFI_URL: ${{ secrets.NT01_UEFI_IMG_URL }}
+          VENDOR_BOOT_URL: ${{ secrets.NT01_VENDOR_BOOT_IMG_URL }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          export PATH="/opt/homebrew/bin:$PATH"
+          test -n "$UEFI_URL" || { echo "secret NT01_UEFI_IMG_URL is required for mode=${{ inputs.mode }}" >&2; exit 1; }
+          test -n "$VENDOR_BOOT_URL" || { echo "secret NT01_VENDOR_BOOT_IMG_URL is required for mode=${{ inputs.mode }}" >&2; exit 1; }
+          mkdir -p out/vendor
+          curl -fsSL -o out/vendor/uefi.img "$UEFI_URL"
+          curl -fsSL -o out/vendor/vendor_boot.img "$VENDOR_BOOT_URL"
+          cp -R device/firmware/. uefi-nt01/
+          python3 device/scripts/extract-uefi-drivers.py --image out/vendor/uefi.img --layout uefi-nt01 --require
+          mkdir -p uefi-nt01/Resources/DTBs
+          python3 device/scripts/extract-firmware-dtb.py --vendor-boot out/vendor/vendor_boot.img \
+            -o uefi-nt01/Resources/DTBs/nt01.dtb --replace
+          python3 device/scripts/check-nt01-firmware.py --uefi uefi-nt01 --require-vendors
+          python3 UniXNU/unixnu build firmware -D device --uefi uefi-nt01 --out out/release
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nt01-${{ inputs.mode || 'kernel' }}-${{ github.run_id }}
+          path: |
+            out/kernel.macho.gz
+            out/kernel.sha256
+            out/userland
+            out/boot-nt01.img
+            out/boot-nt01.sha256
+            out/release
+          if-no-files-found: warn

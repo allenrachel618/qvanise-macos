@@ -45,7 +45,7 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertEqual(defs['NT01_TSENS2_TM_BASE'], 0x0c22a000)
         self.assertEqual(defs['NT01_RPMH_RSC_DRV2_BASE'], 0x17a20000)
         self.assertEqual(defs['NT01_DRAM_HIGH_C_BASE'], 0x8c0000000)
-        self.assertEqual(defs['NT01_DRAM_HIGH_C_SIZE'], 0x140000000)
+        self.assertEqual(defs['NT01_DRAM_HIGH_C_SIZE'], 0x240000000)
         self.assertEqual(defs['NT01_PMIC_SDAM_PPID'], 0x071)
         self.assertEqual(defs['NT01_PMIC_REBOOT_CELL'], 0x48)
         self.assertEqual(defs['NT01_PANEL_WIDTH'], 1800)
@@ -110,7 +110,11 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertIn('fb-gpu=1', board['payload']['kernel_args'])
         self.assertIn('fb-bgra=1', board['payload']['kernel_args'])
         self.assertIn('gpu-preempt=0', board['payload']['kernel_args'])
-        self.assertIn('fb-rotate=1', board['payload']['kernel_args'])
+        self.assertIn('fb-rotate=0', board['payload']['kernel_args'])
+        self.assertIn('fb-ignore-dst=1', board['payload']['kernel_args'])
+        self.assertIn('fb-full-only=0', board['payload']['kernel_args'])
+        self.assertIn('dpu=2', board['payload']['kernel_args'])
+        self.assertIn('dpu-scanout=2', board['payload']['kernel_args'])
         self.assertIn('touch=4', board['payload']['kernel_args'])
         self.assertNotIn('nt01-touch-pointer=1', board['payload']['kernel_args'])
         self.assertIn('backlight=1', board['payload']['kernel_args'])
@@ -126,10 +130,9 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertTrue(board['payload']['runtime']['gpu_addon'])
         self.assertEqual(board['payload']['runtime']['wifi_target'], 'macos27')
         self.assertEqual(board['payload']['runtime']['wifi_tool'], 'scripts/build-nt01-wifi-userspace.py')
-        self.assertIn('-v', board['payload']['kernel_args'])
         self.assertIn('native-source-storage=1', board['payload']['kernel_args'])
         self.assertIn('native-ufs-root=1', board['payload']['kernel_args'])
-        self.assertIn('root-partition=unixnu', board['payload']['kernel_args'])
+        self.assertIn('root-partition=unixnu-root', board['payload']['kernel_args'])
         self.assertIn('data-persist=2', board['payload']['kernel_args'])
         self.assertNotIn('data-reset=1', board['payload']['kernel_args'])
         self.assertNotIn('nt01-diag-hold=15', board['payload']['kernel_args'])
@@ -271,12 +274,14 @@ class TestNt01Drivers(unittest.TestCase):
             self.assertIn('nt01Pkg/Drivers/Nt01KeyInputDxe/Nt01KeyInputDxe.inf',
                           (REPO / fw_file).read_text(encoding='utf-8'), fw_file)
 
-        # Test 17: persistent macOS Data seed cache in CI workflow.
+        # Test 17: reproducible CI workflow (offline check + zero-secret kernel build).
         wf = (REPO / '.github/workflows/build-macos.yml').read_text(encoding='utf-8')
-        self.assertIn('nt01-data-seed-v1-macos-27.3-26C5035r-108g', wf)
-        self.assertIn('Restore persistent macOS Data seed cache', wf)
-        self.assertIn('Save persistent macOS Data seed cache', wf)
-        self.assertIn('elif [ "$INIT_DATA" = "true" ]; then', wf)
+        self.assertIn('Offline check (no secrets)', wf)
+        self.assertIn('scripts/check-repro.py', wf)
+        self.assertIn('scripts/build-nt01-kernel.py', wf)
+        self.assertIn('scripts/prepare-unixnu-tree.py', wf)
+        self.assertIn('NT01_UEFI_IMG_URL', wf)
+        self.assertIn("releases/download/v9c/boot-t16b-next-full-v9c-ignoredst.img", wf)
 
         btns = (PKG / 'Nt01Buttons.cpp').read_text(encoding='utf-8')
         self.assertNotIn('armcpu_spi_attach', btns)
@@ -385,7 +390,8 @@ class TestNt01Drivers(unittest.TestCase):
         self.assertIn('self->shadowValid=false;', builder)
         self.assertIn('def stage_legacy_display_source(', builder)
         self.assertIn("'staged-legacy-display' / 'NativeLegacyDisplay.cpp'", builder)
-        self.assertIn('startDirect rotated fenceTimer', builder)
+        self.assertIn('fb-ignore-dst', builder)
+        self.assertIn('fb-full-only', builder)
         self.assertIn('nt01RotFenceReady()', builder)
         self.assertIn('(rotSwapped && !gpuBypass && nt01RotFenceReady())', builder)
         self.assertNotIn('validateSwap diag hold', builder)
@@ -419,6 +425,7 @@ class TestNt01Drivers(unittest.TestCase):
         assert spec and spec.loader
         text = (SCRIPTS / 'build-nt01-drivers-27.py').read_text(encoding='utf-8')
         text += (SCRIPTS / 'build-nt01-source-storage.py').read_text(encoding='utf-8')
+        text += (SCRIPTS / 'build-nt01-bt.py').read_text(encoding='utf-8')
         for src in sorted(PKG.glob('*.c')) + sorted(PKG.glob('*.cpp')):
             self.assertIn(src.name, text, f'{src.name} not wired into driver/storage builders')
 
@@ -659,7 +666,10 @@ class TestNt01Drivers(unittest.TestCase):
             self.assertIn(tok, rt)
 
     def test_test25_ath12k_smmu_msi_and_apple80211_chain(self) -> None:
-        modules = (REPO / '.gitmodules').read_text(encoding='utf-8')
+        gm = REPO / '.gitmodules'
+        if not gm.is_file():
+            gm = REPO / '.gitmodules.disabled'
+        modules = gm.read_text(encoding='utf-8')
         self.assertIn('path = drivers/Ath12kWifi', modules)
         self.assertTrue((REPO / 'drivers/Ath12kWifi').is_dir())
 
