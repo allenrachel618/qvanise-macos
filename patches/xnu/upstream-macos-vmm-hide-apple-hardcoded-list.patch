@@ -1,0 +1,38 @@
+# NT01 (nubia Pad Pro / SM8650): always hide kern.hv_vmm_present from Apple ID/App Store,
+# Bluetooth Audio and AirDrop/Continuity daemons whenever vmm-hide is active.
+# Derived from xin1104/oneplus-pad-pro-macos patches/xnu/opd2404-vmm-hide-apple-bt-airdrop.patch
+# (BSD-2-Clause-Patent). Applies on top of upstream-macos-vmm-present-proc-filter.patch.
+#
+# Why: the board ADT carries /defaults/vmm-present=1. macOS stock daemons treat
+# kern.hv_vmm_present=1 as "running in a VM" and skip hardware bring-up:
+#   - bluetoothd: "Bluetooth is running inside a Virtual Machine, so skipping chip initialization"
+#   - coreaudiod/audiomxd: audio device bring-up skipped
+#   - akd/apsd/accountsd/...: Apple ID / push broken
+# Boot-arg vmm-hide is limited to 256 bytes, so the full daemon set is hardcoded here;
+# a non-empty boot-arg vmm-hide (any value except "0"/"none") activates the list.
+diff --git a/bsd/kern/hvg_sysctl.c b/bsd/kern/hvg_sysctl.c
+--- a/bsd/kern/hvg_sysctl.c
++++ b/bsd/kern/hvg_sysctl.c
+@@ -200,8 +200,20 @@ sysctl_vmm_present(__unused struct sysctl_oid *oidp,
+ 		if (state == 3) {
+ 			active_list = vmm_hide;
+ 		}
+-		if (active_list != NULL &&
+-		    native_vmm_present_hidden_in_list(active_list, proc_best_name(req->p))) {
++		const char *pname = proc_best_name(req->p);
++		static const char kAppleAuthVmmHide[] =
++		    "akd,adid,fairplayd,fairplaydeviceidentityd,commerce,storeaccountd,storedownloadd,"
++		    "appstored,App Store,amsaccountsd,amsengagementd,accountsd,apsd,identityservicesd,"
++		    "appstoreagent,AppStoreAgent,appstorecomponentsd,storeuid,storeassetd,"
++		    "installd,system_installd,installcoordinationd,package_script_service,"
++		    "FeatureAccessAgent,appleaccountd,cloudd,itunescloudd,passd,familycircled,cdpd,FollowUpUI,"
++		    "bluetoothd,BlueTool,bluetoothaudiod,coreaudiod,audiomxd,audioaccessoryd,"
++		    "avconferenced,callservicesd,ControlCenter,sharingd,rapportd,"
++		    "wifip2pd,AirPlayXPCHelper,AirPlayUIAgent";
++		if (active_list != NULL && active_list[0] != '\0' &&
++		    strcmp(active_list, "0") != 0 && strcmp(active_list, "none") != 0 &&
++		    (native_vmm_present_hidden_in_list(active_list, pname) ||
++		    native_vmm_present_hidden_in_list(kAppleAuthVmmHide, pname))) {
+ 			vmm_present = 0;
+ 			__atomic_fetch_add(&native_vmm_hide_hits, 1, __ATOMIC_RELAXED);
+ 		}

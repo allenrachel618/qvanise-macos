@@ -180,12 +180,16 @@ struct PadBtVscShim {
                 }
             }
         } else if (opcode == 0x0c1au && plen == 1u) {
-            // HCI_Write_Scan_Enable: log Classic Inquiry/Page Scan transitions.
-            lastScanEnable = params[0];
-            if (leSanitizeLogs < 16u) {
-                ++leSanitizeLogs;
-                IOLog("[caihong bt-shim] 0x0c1a Write_Scan_Enable=0x%02x\n", params[0]);
+            // HCI_Write_Scan_Enable: NT01 stack never opens page scan by itself; force bit1
+            // so phones/keyboards can initiate connections to us (inquiry bit stays stack-owned).
+            if (!(params[0] & 0x02u)) {
+                params[0] = (uint8_t)(params[0] | 0x02u);
+                if (leSanitizeLogs < 64u) {
+                    ++leSanitizeLogs;
+                    IOLog("[caihong bt-shim] 0x0c1a page-scan forced -> 0x%02x\n", params[0]);
+                }
             }
+            lastScanEnable = params[0];
         }
     }
 

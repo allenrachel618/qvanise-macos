@@ -10,7 +10,7 @@
 
 ## 一句话进度
 
-截至 2027-01-01：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。**蓝牙（WCN7850）真机修复成功**：macOS 原生未修改 `bluetoothd` 走完芯片初始化，`system_profiler` 显示 **`State: On`**、芯片识别为 BCM_4355、MAC `02:24:77:FA:CC:92`、固件 v33 c0、HFP/A2DP/HID/GATT/SCO 服务全部注册。当前集中攻 **蓝牙配对实测**、**扬声器（4×AW88261）** 与 **iCloud 登录验证**；拓展坞 DP 外接显示已定位根因、修复在途。
+截至 2027-01-01：NT01 真机已通过**纯内存 `fastboot boot`** 完整启动 macOS 27.3，进入**中文桌面**并可正常交互；**内屏显示、触控、Wi-Fi、GPU Metal 加速、CPU 调频/温控、ADSP 与电池、USB Host、UCSI/AltMode 遥测** 已在真机验证。**蓝牙（WCN7850）真机修复成功**（含双向连接：入方向 page 扫描已由内核 shim 强制打开）；**系统内存从 6.47 GiB 修到 14.35 GiB**（DarwinBoot `window-auto` 动态窗口）；**扬声器 M1 引擎已并入**（4×AW88261 全识别、ADSP 音频图零错误、CoreAudio HAL 插件 12/12 探针通过，出声只差 TDM BCLK 到功放——与上游同一个待解问题，等上游修复）。当前主线：**显示管线（DPU 直出）** 与 **Apple 账户登录实测**。
 
 ---
 
@@ -23,7 +23,7 @@
 | 触控 | ✅ 可用 | `Nt01TouchProbe` + 内嵌 `novatek_ts_fw.bin`；`kern.nt01_touch_diag` 显示 `frames/contacts/hid` 正常增长；曾有偶发“完全点不动”，该次启动后无法复现，保留基线继续观察 |
 | GPU | ✅ 工作 | `NativeAdrenoMetal`（Adreno 750）已加载，HFI DCVS 231–720 MHz；当前卡顿主因是内屏仍走 CPU 拷贝路径 |
 | Wi-Fi | ✅ 真机确认可用 | 上游 `4a80fa9` 修复 + `wifi=3` + 4 个 ath12k 固件；含 SMMU/DMA 映射、`weak_import` 固件读取、WLAN MAC 合成、HUD 支持（2026-12-31 18:34 用户确认可用） |
-| 蓝牙（WCN7850） | ✅ 真机修复 | 全链路真机验证通过：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。内核态 H4 Broadcom/Apple **VSC 兼容 shim** 真机拦截 68 条 VSC（fc79/fc2e/fc4c/fc4e/ff5e，零标准错误）。`bluetoothd` VM 跳过根因用 XNU `hvg_sysctl.c` 的 `vmm-hide=bluetoothd,BlueTool,bluetoothuserd` 修复。2027-01-01 真机复验：bluetoothd 走完芯片初始化（`Stack initialization complete` → `StackStarted`），`system_profiler` **`State: On`**、Chipset BCM_4355、MAC `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。01-01 已实测配对：平板→手机（MEIZU 22）SSP 数字比较配对+ACL/GATT 连接成功、手机保存绑定；剩余：栈未开 classic page 扫描（手机/键盘等入方向连接暂不通，待 shim 强制 Write_Scan_Enable page 位）、设置页蓝牙开关无法关闭（电源 XPC 未达 daemon） |
+| 蓝牙（WCN7850） | ✅ 真机修复 | 全链路真机验证通过：GENI UART 起来 → 固件 `qca/hmtbtfw20.tlv` 下载成功（`BTFW.HAMILTON.2.0.0-00613`，`segments=991 acks=39 state=2`）→ 切 3 Mbps → `/dev/cu.BLTH` 建好 → 驱动 IOService `bluetooth` 发布（含 `transport-encoding` / `local-mac-address`）。内核态 H4 Broadcom/Apple **VSC 兼容 shim** 真机拦截 68 条 VSC（fc79/fc2e/fc4c/fc4e/ff5e，零标准错误）。`bluetoothd` VM 跳过根因用 XNU `hvg_sysctl.c` 的 `vmm-hide=bluetoothd,BlueTool,bluetoothuserd` 修复。2027-01-01 真机复验：bluetoothd 走完芯片初始化（`Stack initialization complete` → `StackStarted`），`system_profiler` **`State: On`**、Chipset BCM_4355、MAC `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。01-01 已实测配对：平板→手机（MEIZU 22）SSP 数字比较配对+ACL/GATT 连接成功、手机保存绑定。**入方向修复**：栈从不写 `Write_Scan_Enable` 的 page 位，shim 在 `0x0c1a` 上强制置位（真机 `scan_en=2`），手机/键盘现在可寻呼平板。完整修复方案见下文「蓝牙修复全解」。 |
 | 扬声器 | 🚧 未移植 | 已确认 4 颗 **AW88261**、提取原厂 `aw882xx_acf.bin`、核对 I2C0（`0x0098c000`，地址 `0x34..0x37`）与 AudioReach 端口（RX `0x1006` / TX `0x1007`）；待移植 AW882xx + AudioReach + CoreAudio HAL |
 | CPU 调频 / 温控 | ✅ 工作 | `cpufreq=4`、`thermal=1`；实测 2265/2956/3302/3148 MHz，高负载温度约 86°C |
 | ADSP / 电池 | ✅ 工作 | `adsp=2`，与 ADSP 的 GLINK 通道已打通；电量 100%、充电电流 1496 mA 读数正常 |
@@ -47,9 +47,37 @@
 - **12-31 晚**：蓝牙逐段二分完成：修两处**内核线程自终止**（`thread_terminate(current_thread())` 在 `kernel_task` 线程上必 panic：`cutHere()` 停驻、`qbt_tty` 建节点线程与 driver 错误分支）；对齐一加平板 Pro 的 **WCN 7 路 RPMh rail 投票 + rails 就绪后再起蓝牙** 顺序；修 MAC 地址读取的 `fromPath("/chosen")` 挂点（改 `btmac=` 参数 / FNV 派生）；修固件路径 `qca/` 前缀（`getFirmware()` 剥前缀后下载成功）。真机确认固件下载全段成功、`/dev/cu.BLTH` 建好。
 - **12-31 深夜**：下载平板原装 `bluetoothd`（37.7 MB fat，arm64e 切片）做全量反汇编，定位 `bluetoothd` 在 `StackManager` 初始化时经 `sysctlbyname("kern.hv_vmm_present")` 读到 1（ADT `/defaults/vmm-present=1`）后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 并跳过芯片初始化 → 栈永久 Unsupported/PoweredOff → 上电报 `BT_ERROR_NOT_IMPLEMENTED 'Power on failed'`。对照 caihong 的两种解法（二进制 patch `bluetoothd` 的 VM 判断；XNU `hvg_sysctl.c` 的 `vmm-hide=<procs>` 按进程名对 `kern.hv_vmm_present` 返回 0），采用后者：`vmm-hide` 列表追加 `bluetoothd,BlueTool,bluetoothuserd`，重编内核。同批确认内核态 H4 VSC shim（`PadBluetoothHciShim.inc`）已接入 TX/RX 主路径。新内核 `46c6039f…` 已编译，真机复验待设备回线。
 - **iCloud 调研**：参考一加平板 2 Pro 修复记录，定位 NT01 同样缺 Wi-Fi LinkQuality 上报；分档上报补丁已编入内核，待桌面登录端到端验证。
+- **01-01（入方向 + 内存修复）**：shim 强制 page 扫描（`scan_en=2`，手机可连平板）；`hvg_sysctl.c` 内置硬编码 `kAppleAuthVmmHide` 列表；**内存 6.47GiB→14.35GiB**（去掉 `window-auto=0`，DarwinBoot 动态高窗口 `0x880000000..0xC0000000` 全上线，41s 进桌面零回退）；扬声器 M1 引擎并入（4×AW88261 全识别、ADSP `snt=541 dn=541` 零错误、CoreAudio HAL 插件 ad-hoc 签名 + trustcache 真机 **12/12 探针通过**、ControlCenter 已设 "NT01 SmartPA Speakers" 为输出设备；出声只差 TDM BCLK 到功放，与上游同卡点）。
 - **01-01（蓝牙修复成功）**：平板 fastboot 在线后单次纯内存启动 `boot-t16b-next-btfull-vmmhide.img`（内核 `46c6039f…`），36 秒进桌面。bluetoothd 日志确认：无 "Virtual Machine, so skipping" → `HCI Transport is set to H4BC` → `UART open(/dev/cu.BLTH) took 0 milliseconds` → 完整命令支持位图 → **`Stack initialization complete`** → `Chipset changed to BCM_4355`（shim 伪造的 Broadcom ID 生效）→ `STACK_READY/StackStarted`。`system_profiler`：**`State: On`**、Address `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/GATT/SCO 全注册。shim 拦截 68 条 VSC（5 种 opcode，零标准错误）。
 
 ---
+
+## 蓝牙修复全解（WCN7850，macOS 原生未修改 bluetoothd）
+
+真机从"开启即挂死"到"双向可配对"共四步，每步根因与修法：
+
+### 第 1 步：内核驱动全链路起来（驱动侧）
+- 移植 QcaBluetooth（`qbt_tty` 建 `/dev/cu.BLTH`）+ `btqca` 固件下载到板级驱动 `Nt01BtDriver`；对齐一加平板 Pro 的 **WCN 7 路 RPMh rail 投票 + rails 就绪后再起蓝牙** 顺序。
+- 修三处挂死：① 分段停驻函数误用 `thread_terminate(current_thread())`（XNU 对 `kernel_task` 线程自终止必 panic）；② `qbt_tty` 建节点线程自终止——均改永久停驻；③ MAC 读取 `IORegistryEntry::fromPath("/chosen")` 在启动早期挂死——改 `btmac=` 启动参数 / FNV 派生。
+- 修固件路径：`btqca` 请求 `qca/hmtbtfw20.tlv`，而内嵌 stock 表无目录前缀——`getFirmware()` 剥 `qca/` 前缀后固件下载成功（`segments=991 acks=39 state=2`）。
+
+### 第 2 步：让 bluetoothd 走芯片初始化（vmm-hide）
+- **根因**：板级 ADT 带 `/defaults/vmm-present=1`，macOS 原生 `bluetoothd` 在 StackManager 初始化时调 `sysctlbyname("kern.hv_vmm_present")`，拿到 1 后打印 "Bluetooth is running inside a Virtual Machine, so skipping chip initialization" 直接跳过芯片初始化，栈永远 Unsupported/PoweredOff。
+- **修法**：不改 `bluetoothd` 二进制——XNU `hvg_sysctl.c` 的 `vmm-hide=<进程列表>` boot-arg 机制按 `proc_best_name` 匹配后对该进程返回 0。`package/Nt01BootPolicy.c` 内置 boot-args 追加 `bluetoothd,BlueTool,bluetoothuserd`。
+- 进一步采用 xin1104 方案：在 `hvg_sysctl.c` 里内置硬编码 `kAppleAuthVmmHide` 列表（Apple 账户全家 + 蓝牙音频 `bluetoothaudiod/coreaudiod/audiomxd/audioaccessoryd` + AirDrop/接力），不受 256 字节 boot-arg 限制，一次覆盖账户/蓝牙音频/扬声器。
+
+### 第 3 步：H4 Broadcom/Apple VSC 兼容 shim（内核态）
+- bluetoothd 默认 chipset 是 Broadcom（探测后识别为 BCM_4355），会发 Apple 专有厂商命令（OGF 0x3f：fc79/fc2e/fc4c/fc4e/ff5e、0x0c5a/0x0c5b 等），WCN7850 不认。
+- 内核 shim（`drivers/QcaBluetooth/inc/PadBluetoothHciShim.inc`）挂在 H4 收发主路径：拦截 VSC 并伪造 Broadcom 语义响应（含 `0x1002 Read_Local_Supported_Commands` 位图修补、LE 扫描参数 sanitize、芯片 ID 伪装）。真机单轮拦截 153 条 VSC、11 种 opcode、零标准错误，bluetoothd 无感走完初始化。
+
+### 第 4 步：配对打通 + 入方向 page 扫描
+- **配对**：SSP 数字比较配对后栈发的确认命令是传统 `HCI_PIN_Code_Request_Reply`（0x040d），被控制器以 0x0C Command Disallowed 拒绝（SSP 模式下非法）→ 30s 超时报认证失败。重启 `bluetoothd` 后重试即成功（部分链路密钥已存）——平板→手机配对 + ACL/GATT 连接成功。
+- **入方向（手机连平板）**：栈从不写 `Write_Scan_Enable`（0x0c1a）的 page 位（只写 0x01/0x00），`BTPageScanDisabled` 偏好等入口均无效——设备被当作 iPad 类"不可被连接"。**修法**：shim 在 `0x0c1a` 处理点强制 `params[0] |= 0x02`（inquiry 位仍由栈自控），真机 `scan_en=2` 实锤，手机从此可寻呼平板。
+
+### 修复结果（2027-01-01 真机）
+- `system_profiler`：`State: On`、Chipset `BCM_4355`、Address `02:24:77:FA:CC:92`、Firmware v33 c0、HFP/AVRCP/A2DP/HID/LEA/AACP/GATT/SerialPort/SCO 全注册。
+- 平板→手机：SSP 数字比较 + ACL/GATT 连接成功、手机保存绑定；手机→平板：page 扫描已开、可被寻呼。
+- 已知残留：设置页蓝牙开关无法关闭（电源 XPC 未达 daemon，低优先级）；一条 Apple VSC 返回 status 701（shim 已回错误码，bluetoothd 容忍）。
 
 ## 已定位的关键技术问题
 
